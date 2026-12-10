@@ -54,3 +54,6 @@ a:focus-visible,.card:focus-visible{outline:3px solid var(--brand);outline-offse
 footer a{color:var(--muted)}footer a:hover{color:var(--brand)}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.card{transition:none}}
 footer .views{vertical-align:middle;margin-left:8px;border-radius:4px}
+.lang{margin-left:28px;font:600 14px/1 inherit;font-family:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;cursor:pointer}
+.lang:hover{border-color:var(--brand);color:var(--brand)}.lang:focus-visible{outline:3px solid var(--brand);outline-offset:3px}
+@media(max-width:600px){.lang{margin-left:0;margin-right:10px}}
