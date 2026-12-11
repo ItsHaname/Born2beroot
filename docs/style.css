@@ -88,3 +88,9 @@ html[lang="fr"] [data-l="en"],html:not([lang="fr"]) [data-l="fr"]{display:none}
 .step figcaption p{margin:0;font-size:16px;line-height:1.6;color:var(--text,#334155)}
 @media(max-width:900px){.step{grid-template-columns:1fr}}
 .status.done{color:#15803d;background:#dcfce7}
+.layout>*{min-width:0}.article table{display:block;overflow-x:auto}
+.cmdbox{background:#0f172a;color:#e2e8f0;border-radius:16px 16px 0 0;padding:14px 20px 12px;margin:22px 0 0}
+.cmdbox .lbl2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;font-weight:700}
+.cmdbox pre{margin:6px 0 8px;font-size:15px;white-space:pre-wrap}.cmdbox pre code{background:none;color:#a7f3d0;padding:0}
+.cmdbox ul{margin:0;padding-left:18px;font-size:15px;line-height:1.55}.cmdbox li code{background:#1e293b;color:#fde68a}
+.cmdbox+.step{border-top-left-radius:0;border-top-right-radius:0;border-top:0}

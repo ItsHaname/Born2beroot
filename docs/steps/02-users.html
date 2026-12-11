@@ -6,7 +6,114 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div><div><div class="lbl">Step 2</div><h1>Users &amp; groups</h1></div></div>
 <p class="lead">Hostname, a user named after my login, groups user42 and sudo.</p>
-<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#the-hostname">The hostname</a><a href="#users">Users</a><a href="#groups">Groups</a><a href="#why-not-work-as-root">Why not work as root</a><a href="#the-files-behind-an-account">The files behind an account</a><a href="#home-directories-and-permissions">Home directories and permissions</a><a href="#identity-in-a-session">Identity in a session</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="the-hostname">The hostname</h3>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#from-power-on-to-the-login-prompt">From power-on to the login prompt</a><a href="#what-is-encrypted-and-why-boot-is-not">What is encrypted, and why /boot is not</a><a href="#luks-in-a-few-lines">LUKS in a few lines</a><a href="#processes-and-pid-1">Processes and PID 1</a><a href="#systemd">systemd</a><a href="#the-hostname">The hostname</a><a href="#users">Users</a><a href="#groups">Groups</a><a href="#why-not-work-as-root">Why not work as root</a><a href="#su-or-sudo">su or sudo</a><a href="#the-files-behind-an-account">The files behind an account</a><a href="#home-directories-and-permissions">Home directories and permissions</a><a href="#identity-in-a-session">Identity in a session</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="from-power-on-to-the-login-prompt">From power-on to the login prompt</h3>
+<p>Before talking about users, it helps to know what happens between clicking <strong>Start</strong> and seeing <code>haait-ba42 login:</code>. It is a relay race: each runner does one job, hands over, and stops.</p>
+<pre><code>BIOS  →  GRUB  →  kernel  →  initramfs (LUKS + LVM + mount /)  →  PID 1 systemd  →  services  →  login  →  bash
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Runner</th>
+<th>Where it lives</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>BIOS</strong></td>
+<td>a chip on the motherboard (on a VM, provided by VirtualBox)</td>
+<td>tests the hardware (POST), follows the <strong>boot order</strong>, loads the first bytes of the disk and hands over to GRUB</td>
+</tr>
+<tr>
+<td><strong>GRUB</strong></td>
+<td><code>biosboot</code> (sda1) + <code>/boot/grub2</code> (sda2)</td>
+<td>shows the Rocky menu, loads the <strong>kernel</strong> and the <strong>initramfs</strong> from <code>/boot</code> into RAM</td>
+</tr>
+<tr>
+<td><strong>Kernel</strong></td>
+<td><code>/boot/vmlinuz-…</code></td>
+<td>the core of the system: drives the hardware, manages processes, memory, files and permissions</td>
+</tr>
+<tr>
+<td><strong>initramfs</strong></td>
+<td><code>/boot/initramfs-…</code>, then RAM only</td>
+<td>asks for the <strong>LUKS passphrase</strong>, unlocks sda3, activates LVM, mounts <code>/</code>, then disappears</td>
+</tr>
+<tr>
+<td><strong>systemd</strong></td>
+<td>the real <code>/</code>, encrypted</td>
+<td>the first process (<strong>PID 1</strong>): starts every service, then the login screen</td>
+</tr>
+<tr>
+<td><strong>agetty / login</strong></td>
+<td>started by systemd</td>
+<td>prints <code>login:</code>, checks the password (<code>/etc/passwd</code>, <code>/etc/shadow</code>, through PAM), builds my identity and starts <code>bash</code></td>
+</tr>
+</tbody>
+</table>
+<p>The BIOS has no PID: it is not a Linux process. Processes only exist once the kernel runs, and the very first one it starts gets number 1.</p>
+<h3 id="what-is-encrypted-and-why-boot-is-not">What is encrypted, and why /boot is not</h3>
+<pre><code>sda (20 GB)
+├─ sda1  biosboot  1 MiB    not encrypted   → part of GRUB
+├─ sda2  /boot     1 GiB    not encrypted   → GRUB, kernel, initramfs
+└─ sda3            19 GiB   ENCRYPTED (LUKS)
+     └─ LVMGroup → /, swap, /home, /var, /var/log, /srv, /tmp
+</code></pre>
+<p><code>/boot</code> does <strong>not</strong> hold the operating system: programs (<code>/usr</code>), configuration (<code>/etc</code>), accounts and password hashes all live in <code>/</code>, inside the encrypted area. <code>/boot</code> only holds what is needed to <strong>open the safe</strong>. A safe's keypad has to be on the outside: GRUB must read the kernel and the initramfs <em>before</em> the passphrase is known. Nothing in <code>/boot</code> is secret; the kernel is the same public file on every Rocky machine.</p>
+<h3 id="luks-in-a-few-lines">LUKS in a few lines</h3>
+<p><strong>LUKS</strong> (<em>Linux Unified Key Setup</em>) is the standard disk-encryption format on Linux. Without the passphrase, a stolen disk (or a copied <code>.vdi</code>) is just random noise. Linux passwords cannot protect it, because they are only checked when <em>this</em> system is running.</p>
+<ul>
+<li>A long random <strong>master key</strong>, created at installation, encrypts the data (AES). The <strong>passphrase</strong> only unlocks that key. Changing the passphrase is therefore instant (<code>cryptsetup luksChangeKey</code>): nothing is re-encrypted.</li>
+<li>The <strong>header</strong> at the start of sda3 stores the algorithm and up to 32 <strong>keyslots</strong>, each a copy of the master key locked by a different passphrase. <code>cryptsetup luksDump /dev/sda3</code> shows it.</li>
+<li>Once unlocked, <strong>dm-crypt</strong> exposes a decrypted device, <code>/dev/mapper/luks-…</code> (type <code>crypt</code> in <code>lsblk</code>). Every read is decrypted and every write encrypted on the fly. LVM is built on top of it, so <strong>one</strong> passphrase opens every volume, swap included.</li>
+<li>LUKS protects data <strong>at rest</strong>. Once the machine runs, the disk is open, and users, permissions, sudo and the firewall take over.</li>
+</ul>
+<h3 id="processes-and-pid-1">Processes and PID 1</h3>
+<p>A <strong>program</strong> is a file on disk (<code>/usr/bin/bash</code>). A <strong>process</strong> is a program <em>running</em>, loaded in RAM. The kernel gives each one a unique number, the <strong>PID</strong>. Every process is started by another one, its <strong>parent</strong> (PPID), so they form a tree:</p>
+<pre><code>systemd (PID 1)
+├─ sshd
+│   └─ sshd (an SSH connection)
+│       └─ bash
+│           └─ ls
+├─ agetty   (the &quot;login:&quot; screen)
+├─ firewalld
+└─ crond
+</code></pre>
+<p><strong>PID 1</strong> is the root of that tree, started by the kernel itself. It cannot be killed, the machine crashes (<em>kernel panic</em>) if it exits, it adopts orphaned processes, and <code>reboot</code> asks it to stop everything cleanly. The <em>role</em> is called <strong>init</strong>; on Rocky the program playing it is <strong>systemd</strong> (<code>ps -p 1</code>). Names in brackets such as <code>[kworker/…]</code> are kernel threads; their parent is PID 2, <code>kthreadd</code>. <code>/proc</code> is a virtual folder built by the kernel: <code>/proc/1/</code> describes PID 1.</p>
+<h3 id="systemd">systemd</h3>
+<p>systemd starts, watches and stops <strong>services</strong> (daemons): programs that run in the background with no window. The trailing <code>d</code> means daemon: <code>sshd</code>, <code>crond</code>, <code>chronyd</code>. At boot it mounts the partitions listed in <code>/etc/fstab</code>, enables swap, sets the hostname, starts the services, then <code>agetty</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>systemctl status sshd</code></td>
+<td>is it running, since when, last log lines</td>
+</tr>
+<tr>
+<td><code>systemctl start</code> / <code>stop</code> / <code>restart sshd</code></td>
+<td>act <strong>now</strong></td>
+</tr>
+<tr>
+<td><code>systemctl enable</code> / <code>disable sshd</code></td>
+<td>start it (or not) <strong>at every boot</strong></td>
+</tr>
+<tr>
+<td><code>systemctl enable --now sshd</code></td>
+<td>both at once</td>
+</tr>
+<tr>
+<td><code>journalctl -u sshd</code></td>
+<td>that service's logs</td>
+</tr>
+</tbody>
+</table>
+<p><code>start</code> and <code>enable</code> are different things, and both are often needed. A <strong>target</strong> is a group of units that defines a mode: this VM boots into <code>multi-user.target</code>, text only, as the subject requires. <code>hostnamectl</code> is part of systemd too. SSH (step 5), the firewall (step 6) and cron (step 7) are all managed through it.</p>
+<h3 id="the-hostname">The hostname</h3>
 <p>The <strong>hostname</strong> is the name of the machine. It appears in the prompt (<code>user@hostname</code>), at the start of every log line, and in <code>wall</code> messages. The subject requires <strong>my login followed by 42</strong>.</p>
 <ul>
 <li><code>/etc/hostname</code> holds the permanent name, read at every boot.</li>
@@ -41,7 +148,7 @@
 </table>
 <p>Running each service under its own low-privilege account limits the damage if that service is compromised.</p>
 <p><strong><code>/etc/passwd</code></strong> has one line per account, seven fields separated by <code>:</code>: login, <code>x</code>, UID, primary GID, comment, home directory, shell. It is readable by everyone, which is why passwords were moved out of it.</p>
-<p><strong><code>/etc/shadow</code></strong> is readable <strong>only by root</strong>. It stores the <strong>hashed</strong> password and the expiry rules. A hash is one-way: the system hashes what I type at login and compares. A random <strong>salt</strong> is added before hashing so that two identical passwords give two different hashes.</p>
+<p><strong><code>/etc/shadow</code></strong> is readable <strong>only by root</strong>. It stores the <strong>hashed</strong> password and the expiry rules. A hash is one-way: the system hashes what I type at login and compares. A random <strong>salt</strong> is added before hashing so that two identical passwords give two different hashes. On Rocky 10 the hash starts with <code>$y$</code>: <strong>yescrypt</strong>, a deliberately slow algorithm that makes guessing expensive.</p>
 <p><code>useradd -m</code> creates the account and its home directory, copying the starter files from <code>/etc/skel</code>. On Rocky, <code>adduser</code> is just a link to <code>useradd</code>.</p>
 <h3 id="groups">Groups</h3>
 <p>A <strong>group</strong> (identified by a <strong>GID</strong>) gathers users to give them the same rights at once. Removing someone's right is just removing them from the group.</p>
@@ -53,6 +160,39 @@
 <p><code>usermod -aG group user</code> adds a secondary group. Without <code>-a</code>, <code>-G</code> <strong>replaces</strong> all secondary groups, a classic mistake. Groups are read at login, so the user must log in again to see a new one.</p>
 <h3 id="why-not-work-as-root">Why not work as root</h3>
 <p>root has no limits: a typo or a compromise affects the whole system, and when everyone shares root, nobody knows who did what. A normal user who calls <code>sudo</code> acts deliberately, with their own password, and every action is logged.</p>
+<h3 id="su-or-sudo">su or sudo</h3>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Password asked</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>su</code></td>
+<td>root's</td>
+<td>root, but I stay in my folder with my own environment</td>
+</tr>
+<tr>
+<td><code>su -</code></td>
+<td>root's</td>
+<td>a full root login: <code>/root</code> (<code>~</code>) and root's environment. The clean way</td>
+</tr>
+<tr>
+<td><code>sudo su -</code></td>
+<td>mine</td>
+<td><code>sudo</code> runs <code>su</code> as root; works only if sudo allows me</td>
+</tr>
+<tr>
+<td><code>sudo -i</code></td>
+<td>mine</td>
+<td>the clean equivalent of <code>sudo su -</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>su</code> means "I know root's password": one shared secret, and nobody knows who did what. <code>sudo</code> means "I am allowed, and I prove it with <strong>my</strong> password": each action is tied to my name, logged, and can be limited. That is why root logs in over SSH are forbidden in step 5. In a prompt, <code>~</code> is just the current folder: my home directory. The prompt ends with <code>$</code> for a normal user and <code>#</code> for root.</p>
 <h3 id="the-files-behind-an-account">The files behind an account</h3>
 <p>Creating one user touches several files at once. Knowing them makes every later step easier to read:</p>
 <table>
@@ -96,7 +236,7 @@
 </tr>
 </tbody>
 </table>
-<p>A line of <code>/etc/group</code> reads <code>sudo:x:1001:haait-ba</code>: group name, <code>x</code>, GID, then the members separated by commas. A user whose <strong>primary</strong> group is <code>sudo</code> would not appear in that last field, which is why <code>id</code> is the most reliable way to read someone's groups.</p>
+<p>A line of <code>/etc/group</code> reads <code>sudo:x:1002:haait-ba</code>: group name, <code>x</code>, GID, then the members separated by commas. A user whose <strong>primary</strong> group is <code>sudo</code> would not appear in that last field, which is why <code>id</code> is the most reliable way to read someone's groups.</p>
 <h3 id="home-directories-and-permissions">Home directories and permissions</h3>
 <p>Each human user gets <code>/home/&lt;login&gt;</code>, owned by them, with mode <code>700</code> on Rocky: only the owner can enter it. Permissions are three triplets, <strong>owner / group / others</strong>, each made of <strong>r</strong> (read, 4), <strong>w</strong> (write, 2) and <strong>x</strong> (execute, 1; for a folder, "enter it"). <code>drwx------</code> therefore means "a directory, everything for the owner, nothing for the rest".</p>
 <p>The shell set in <code>/etc/passwd</code> decides what happens at login. Humans get <code>/bin/bash</code>; service accounts get <code>/sbin/nologin</code>, which politely refuses any interactive session. An attacker who steals a service account's identity therefore gets no shell.</p>
@@ -226,4 +366,53 @@ grep &lt;login&gt; /etc/passwd    # UID ≥ 1000, dossier personnel, /bin/bash
 ls -ld /home/&lt;login&gt;        # propriétaire et mode 700
 </code></pre>
 <p><code>getent</code> interroge le service de noms du système au lieu de lire directement le fichier ; il afficherait donc aussi des comptes venant d'un annuaire central (LDAP), comme dans un réseau d'entreprise.</p></article></div>
-<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/02-users-1.png" alt="hostnamectl"> --><div class="slot">Screenshot 1<small>images/02-users-1.png</small></div><figcaption><code>hostnamectl</code> · static hostname = login + 42</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/02-users-2.png" alt="id &lt;login&gt;"> --><div class="slot">Screenshot 2<small>images/02-users-2.png</small></div><figcaption><code>id &lt;login&gt;</code> · groups: &lt;login&gt;, sudo, user42</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/02-users-3.png" alt="getent group sudo user42"> --><div class="slot">Screenshot 3<small>images/02-users-3.png</small></div><figcaption><code>getent group sudo user42</code> · members of each group</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/02-users-4.png" alt="grep &lt;login&gt; /etc/passwd"> --><div class="slot">Screenshot 4<small>images/02-users-4.png</small></div><figcaption><code>grep &lt;login&gt; /etc/passwd</code> · UID ≥ 1000, home, /bin/bash</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/02-users-5.png" alt="ls -ld /home/&lt;login&gt;"> --><div class="slot">Screenshot 5<small>images/02-users-5.png</small></div><figcaption><code>ls -ld /home/&lt;login&gt;</code> · owner and mode 700</figcaption></figure></div></section><div class="pn"><a href="01-install.html"><small>← Previous</small>VM &amp; installation</a><a class="r" href="03-sudo.html"><small>Next →</small>Strict sudo</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><h3 class="ph3" id="p2-ps">1. The process tree</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>ps -ef --forest</code></pre><ul><li><code>ps</code> lists processes (a snapshot of what is running now)</li><li><code>-e</code> <em>every</em> process, not only mine</li><li><code>-f</code> <em>full</em> format: UID, PID, PPID (parent), start time, terminal, full command</li><li><code>--forest</code> draws the parent → child tree</li></ul></div>
+<figure class="step"><a href="../images/users/01-ps-forest.jpg" target="_blank"><img src="../images/users/01-ps-forest.jpg" alt="The real tree on my VM" loading="lazy"></a><figcaption><b class="st">The real tree on my VM</b><p>PID <b>1</b> is <code>/usr/lib/systemd/systemd --switched-root</code>, with PPID 0: the kernel started it, and <em>switched-root</em> shows it moved from the initramfs to the real, decrypted <code>/</code>. Its direct children are the services: journald, chronyd (running as the <code>chrony</code> system account, not root), firewalld, NetworkManager, sshd, crond, rsyslogd. At the bottom, my own branch: <code>login -- haait-ba</code> → <code>-bash</code> on <code>tty1</code> → the <code>ps</code> command itself. Bracketed names like <code>[kworker/…]</code> are kernel threads (parent PID 2); <code>dm-3</code>…<code>dm-7</code> are my LVM volumes.</p></figcaption></figure>
+<h3 class="ph3" id="p2-root">2. Becoming root</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>su -
+whoami
+id</code></pre><ul><li><code>su</code> <em>substitute user</em>: opens a shell as another user, root by default, with <b>that user's</b> password</li><li><code>-</code> a full login: root's home (<code>/root</code>) and environment, not mine</li><li><code>whoami</code> prints the current user</li><li><code>id</code> prints UID, GID and every group</li></ul></div>
+<figure class="step"><a href="../images/users/02-su-root.jpg" target="_blank"><img src="../images/users/02-su-root.jpg" alt="Prompt $ → #" loading="lazy"></a><figcaption><b class="st">Prompt $ → #</b><p>The prompt ends with <code>#</code> instead of <code>$</code> and shows <code>~</code> (now <code>/root</code>). <code>uid=0(root)</code>: the one UID the kernel never checks. “1 failed login attempt” is my earlier typo, recorded by the system. <code>context=unconfined_u:…</code> is the SELinux label of my session.</p></figcaption></figure>
+<h3 class="ph3" id="p2-host">3. The hostname</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>hostnamectl
+cat /etc/hostname
+cat /etc/hosts</code></pre><ul><li><code>hostnamectl</code> systemd tool: shows (or sets) the hostname and system info</li><li><code>cat</code> prints a file's content</li><li><code>/etc/hostname</code> the permanent name, read at every boot</li><li><code>/etc/hosts</code> the local “IP → name” directory, checked before DNS</li></ul></div>
+<figure class="step"><a href="../images/users/03-hostname.jpg" target="_blank"><img src="../images/users/03-hostname.jpg" alt="haait-ba42 ✅" loading="lazy"></a><figcaption><b class="st">haait-ba42 ✅</b><p><b>Static hostname: haait-ba42</b>, set during installation. <em>Virtualization: oracle</em> and <em>Firmware: VirtualBox</em> are the BIOS VirtualBox provides; the kernel line matches the login screen. <code>/etc/hosts</code> only maps <code>localhost</code> to the loopback addresses <code>127.0.0.1</code> and <code>::1</code> (“myself”); lines starting with <code>#</code> are comments. (The first <code>cat /etc/host</code> was a typo.)</p></figcaption></figure>
+<h3 class="ph3" id="p2-acct">4. Reading my account</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>id haait-ba
+grep haait-ba /etc/passwd
+grep haait-ba /etc/shadow
+grep haait-ba /etc/group
+ls -ld /home/haait-ba</code></pre><ul><li><code>id &lt;user&gt;</code> the identity of another user</li><li><code>grep pattern file</code> prints only the lines containing the pattern</li><li><code>ls -l</code> long format: permissions, owner, group, size, date</li><li><code>ls -d</code> shows the folder itself, not its content</li></ul></div>
+<figure class="step"><a href="../images/users/04-compte-haait-ba.jpg" target="_blank"><img src="../images/users/04-compte-haait-ba.jpg" alt="Everything about one account" loading="lazy"></a><figcaption><b class="st">Everything about one account</b><p><code>uid=1000</code>: the first human. Only my own group so far. <code>/etc/passwd</code>: login, <code>x</code> (password is elsewhere), UID, GID, comment, home, shell <code>/bin/bash</code>. <code>/etc/shadow</code>: <code>$y$</code> = <b>yescrypt</b>, Rocky 10's default; then <code>0:99999:7</code> = min/max/warn days, which step 4 turns into <code>2:30:7</code>. Home mode <code>drwx------</code> (700): only me. The hash is blurred: even hashed, a password is not published.</p></figcaption></figure>
+<h3 class="ph3" id="p2-groups">5. Creating the groups</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>groupadd user42
+groupadd sudo
+getent group user42 sudo</code></pre><ul><li><code>groupadd name</code> creates a group with the next free GID</li><li><code>getent database keys</code> looks up entries in a system database (<code>group</code>, <code>passwd</code>, <code>hosts</code>…), including central directories like LDAP</li></ul></div>
+<figure class="step"><a href="../images/users/05-groupadd.jpg" target="_blank"><img src="../images/users/05-groupadd.jpg" alt="user42 and sudo exist" loading="lazy"></a><figcaption><b class="st">user42 and sudo exist</b><p><code>groupadd</code> prints nothing: on Linux, silence means success. <code>getent user42 sudo</code> failed because the database name was missing. Result: <code>user42:x:1001:</code> and <code>sudo:x:1002:</code>, the next free GIDs, with an empty member list. Rocky has no <code>sudo</code> group (its admin group is <code>wheel</code>), so I create one to match the subject.</p></figcaption></figure>
+<h3 class="ph3" id="p2-usermod">6. Adding my user</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>usermod -aG user42,sudo haait-ba
+getent group sudo user42
+id haait-ba</code></pre><ul><li><code>usermod</code> modifies an existing account</li><li><code>-G</code> the list of <b>secondary</b> groups</li><li><code>-a</code> <em>append</em>: add to the current groups instead of replacing them</li></ul></div>
+<figure class="step"><a href="../images/users/06-usermod.jpg" target="_blank"><img src="../images/users/06-usermod.jpg" alt="Member of both" loading="lazy"></a><figcaption><b class="st">Member of both</b><p>My login now appears in the last field: <code>sudo:x:1002:haait-ba</code>, <code>user42:x:1001:haait-ba</code>. <code>id</code> shows <code>groups=1000(haait-ba),1001(user42),1002(sudo)</code>.</p></figcaption></figure>
+<div class="call dont"><b>❌ Don't:</b> use <code>-G</code> without <code>-a</code>: it <b>replaces</b> every secondary group, and the user silently loses the ones not in the list.</div>
+<h3 class="ph3" id="p2-relog">7. Logging in again</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>exit
+# log in again as haait-ba
+groups
+id</code></pre><ul><li><code>exit</code> closes the current shell (root, then my session)</li><li><code>groups</code> the group names of the <b>current session</b></li></ul></div>
+<figure class="step"><a href="../images/users/07-relogin-groups.jpg" target="_blank"><img src="../images/users/07-relogin-groups.jpg" alt="New session, new groups" loading="lazy"></a><figcaption><b class="st">New session, new groups</b><p>Groups are read at login: a session opened before <code>usermod</code> keeps its old list. After logging in again, <code>groups</code> shows <code>haait-ba user42 sudo</code>. “2 failed login attempts” are two typos, logged.</p></figcaption></figure>
+<h3 class="ph3" id="p2-sudo">8. Trying sudo</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo whoami</code></pre><ul><li><code>sudo</code> runs one command as root, after checking <b>my</b> password and the rules in <code>/etc/sudoers</code></li></ul></div>
+<figure class="step"><a href="../images/users/08-sudo-lecture.jpg" target="_blank"><img src="../images/users/08-sudo-lecture.jpg" alt="With great power comes great responsibility 🕷️" loading="lazy"></a><figcaption><b class="st">With great power comes great responsibility 🕷️</b><p>The <em>lecture</em>: sudo prints it the first time a user calls it. Then it asks for <b>my</b> password, not root's.</p></figcaption></figure>
+<figure class="step"><a href="../images/users/09-sudo-refuse.jpg" target="_blank"><img src="../images/users/09-sudo-refuse.jpg" alt="…but not yet" loading="lazy"></a><figcaption><b class="st">…but not yet</b><p><b>haait-ba is not in the sudoers file.</b> The password was right, but no rule mentions the <code>sudo</code> group (Rocky only grants <code>%wheel</code>). A group is just a name: power comes from a rule, written in step 3. The refused attempt is logged.</p></figcaption></figure>
+<div class="call tip"><b>💡 su or sudo:</b> <code>su -</code> asks <b>root's</b> password, shared and anonymous. <code>sudo</code> asks <b>mine</b>, checks a list of rights and logs every command.</div>
+<h3 class="ph3" id="p2-reboot">9. Reboot: is it permanent?</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>su -
+reboot</code></pre><ul><li><code>reboot</code> asks systemd (PID 1) to stop every service cleanly and restart the machine</li></ul></div>
+<figure class="step"><a href="../images/users/11-reboot.jpg" target="_blank"><img src="../images/users/11-reboot.jpg" alt="Back to root, reboot" loading="lazy"></a><figcaption><b class="st">Back to root, reboot</b><p><code>reboot</code> needs root, and sudo does not work yet, so <code>su -</code> first.</p></figcaption></figure>
+<figure class="step"><a href="../images/users/12-boot-luks.jpg" target="_blank"><img src="../images/users/12-boot-luks.jpg" alt="The boot chain, live" loading="lazy"></a><figcaption><b class="st">The boot chain, live</b><p>The <b>kernel</b> detects the virtual hardware: <code>sr0</code> (optical drive), <code>sda</code> with 41943040 sectors of 512 bytes (20 GiB), and the partitions <code>sda1 sda2 sda3</code>. Then <code>systemd-cryptsetup@luks…</code> from the <b>initramfs</b> asks for the passphrase. A wrong first try just asks again; <em>press TAB for no echo</em> hides even the dots.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>hostname
+groups</code></pre><ul><li><code>hostname</code> prints the current hostname</li></ul></div>
+<figure class="step"><a href="../images/users/13-apres-reboot.jpg" target="_blank"><img src="../images/users/13-apres-reboot.jpg" alt="Permanent ✅" loading="lazy"></a><figcaption><b class="st">Permanent ✅</b><p>After the reboot: <code>haait-ba42</code> and <code>haait-ba user42 sudo</code>. The hostname comes from <code>/etc/hostname</code> and the groups from <code>/etc/group</code>, both on disk.</p></figcaption></figure></section><div class="pn"><a href="01-install.html"><small>← Previous</small>VM &amp; installation</a><a class="r" href="03-sudo.html"><small>Next →</small>Strict sudo</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
