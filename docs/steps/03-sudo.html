@@ -6,7 +6,7 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div><div><div class="lbl">Step 3</div><h1>Strict sudo</h1></div></div>
 <p class="lead">Limited tries, custom message, full input/output logging, TTY.</p>
-<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#what-sudo-solves">What sudo solves</a><a href="#how-sudo-decides">How sudo decides</a><a href="#the-sudoers-file">The sudoers file</a><a href="#the-options-required-by-the-subject">The options required by the subject</a><a href="#wheel-sudo-and-rocky">wheel, sudo and Rocky</a><a href="#where-the-traces-go">Where the traces go</a><a href="#classic-traps">Classic traps</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-sudo-solves">What sudo solves</h3>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#what-sudo-solves">What sudo solves</a><a href="#the-setuid-bit-how-a-normal-user-s-program-becomes-root">The setuid bit: how a normal user's program becomes root</a><a href="#what-sudo-does-step-by-step">What sudo does, step by step</a><a href="#pam-the-shared-password-desk">PAM, the shared password desk</a><a href="#the-5-minute-ticket">The 5-minute ticket</a><a href="#where-the-rules-live">Where the rules live</a><a href="#reading-a-rule">Reading a rule</a><a href="#wheel-sudo-and-rocky">wheel, sudo and Rocky</a><a href="#visudo-the-safety-net">visudo, the safety net</a><a href="#the-five-requirements-of-the-subject">The five requirements of the subject</a><a href="#path-and-secure-path">PATH and secure_path</a><a href="#tty-what-a-terminal-is">TTY: what a terminal is</a><a href="#when-a-setting-appears-twice">When a setting appears twice</a><a href="#where-the-traces-go">Where the traces go</a><a href="#replaying-a-session">Replaying a session</a><a href="#classic-traps">Classic traps</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-sudo-solves">What sudo solves</h3>
 <p>Some actions need root rights: installing packages, editing <code>/etc</code>, restarting services. There are two ways to get them:</p>
 <table>
 <thead>
@@ -44,32 +44,153 @@
 </tr>
 </tbody>
 </table>
-<p>sudo applies <strong>least privilege</strong> (root rights only for the command that needs them) and <strong>traceability</strong> (every action belongs to a person).</p>
-<h3 id="how-sudo-decides">How sudo decides</h3>
-<p><code>sudo</code> is owned by root and has the <strong>setuid</strong> bit (<code>-rwsr-xr-x</code>): it runs with root's rights even when a normal user starts it. Then it reads its rules, checks whether my user or one of my groups is allowed to run the command, asks for <strong>my</strong> password through PAM, and runs the command as root while writing a log line. After a correct password, it does not ask again for 5 minutes (<code>sudo -k</code> forgets it).</p>
-<h3 id="the-sudoers-file">The sudoers file</h3>
+<p>sudo applies <strong>least privilege</strong> (root rights only for the command that needs them) and <strong>traceability</strong> (every action belongs to a person). In the image of a server room: <code>su</code> is one shared key that everybody copies; <code>sudo</code> is a personal badge checked by a guard who keeps a register.</p>
+<h3 id="the-setuid-bit-how-a-normal-user-s-program-becomes-root">The setuid bit: how a normal user's program becomes root</h3>
+<p>Every program I start inherits my identity (UID 1000). So how can <code>sudo</code>, started by me, act as root? Through a special permission, the <strong>setuid</strong> bit: <em>"whoever starts this program, it runs with the identity of the file's <strong>owner</strong>"</em>.</p>
+<pre><code>ls -l /usr/bin/sudo
+---s--x--x. 1 root root ... /usr/bin/sudo
+   ↑ s instead of x = setuid
+</code></pre>
+<p><code>/usr/bin/sudo</code> belongs to root and carries that bit, so it always <strong>starts as root</strong>. On Rocky its mode is <code>4111</code>: nobody can even read or copy the binary, only execute it. <code>ls</code> paints such files in red as a warning. <code>passwd</code> uses the same trick, because it has to write to <code>/etc/shadow</code>. A setuid-root program is powerful, so it must check everything itself before acting, which is exactly what sudo does.</p>
+<h3 id="what-sudo-does-step-by-step">What sudo does, step by step</h3>
+<p>When I type <code>sudo whoami</code>:</p>
+<ol>
+<li>It <strong>starts as root</strong> (setuid).</li>
+<li>It <strong>reads its rules</strong> in <code>/etc/sudoers</code> and <code>/etc/sudoers.d/</code>: is my user, or one of my groups, allowed to run this? If not: <em>"not in the sudoers file"</em>.</li>
+<li>It <strong>checks the terminal</strong> (<code>requiretty</code>) and asks for <strong>my</strong> password, verified by <strong>PAM</strong>.</li>
+<li>It <strong>writes a trace</strong>: the log line, and the recording of the session.</li>
+<li>It <strong>runs that one command as root</strong>, with a clean environment and a safe <code>PATH</code>.</li>
+</ol>
+<h3 id="pam-the-shared-password-desk">PAM, the shared password desk</h3>
+<p><strong>PAM</strong> (<em>Pluggable Authentication Modules</em>) is the common service that checks who I am. Instead of each program checking passwords its own way, they all ask PAM:</p>
+<pre><code>login ─┐
+su    ─┼──→  PAM  ──→ /etc/shadow ──→ OK / refused
+sudo  ─┤
+sshd  ─┘
+</code></pre>
+<p>Its configuration lives in <code>/etc/pam.d/</code>, one file per program. The password policy of step 4 (length, upper case, digits…) is also a PAM module, <code>pam_pwquality</code>, so it applies to every program at once.</p>
+<h3 id="the-5-minute-ticket">The 5-minute ticket</h3>
+<p>After a correct password, sudo creates a <strong>ticket</strong> for my user <strong>on this terminal</strong>. For 5 minutes it does not ask again. The ticket is tied to the terminal: another console or SSH session must type the password again. <code>sudo -k</code> destroys the ticket at once, which is necessary to test the error message and the three attempts.</p>
+<h3 id="where-the-rules-live">Where the rules live</h3>
 <ul>
-<li><code>/etc/sudoers</code> is the main file. At its end, <code>#includedir /etc/sudoers.d</code> loads every file of that folder (the <code>#</code> here is a directive, not a comment).</li>
-<li>Custom rules go in a file under <code>/etc/sudoers.d/</code>: package updates may replace <code>/etc/sudoers</code>, but never touch my own file.</li>
-<li>One syntax error breaks sudo <strong>for everyone</strong>. <strong><code>visudo</code></strong> edits a copy, checks the syntax before saving, and refuses a broken file. <code>visudo -c</code> checks all files.</li>
-<li>Files in <code>sudoers.d</code> must have mode <code>0440</code>, otherwise sudo ignores them.</li>
+<li><strong><code>/etc/sudoers</code></strong> is the main file, shipped by Rocky. Its last line, <code>@includedir /etc/sudoers.d</code>, makes sudo also read every file of that folder. Older versions (and Debian) write it <code>#includedir</code>: there the <code>#</code> is a directive, not a comment, which is why the modern <code>@</code> form was introduced.</li>
+<li><strong><code>/etc/sudoers.d/</code></strong> holds my own rules, in a file I name myself (<code>sudo_config</code>). A package update may replace <code>/etc/sudoers</code>, but never touches my file.</li>
 </ul>
-<p>A rule reads like this: <code>%sudo ALL=(ALL:ALL) ALL</code> means "members of the group <strong>sudo</strong> (<code>%</code> = group), on any host, may run any command as any user and group".</p>
-<h3 id="the-options-required-by-the-subject">The options required by the subject</h3>
-<p>All requirements are <code>Defaults</code> options, which change sudo's behaviour:</p>
-<ul>
-<li><strong>passwd_tries</strong>: number of attempts before sudo gives up (3). Slows down someone guessing a password on an open session.</li>
-<li><strong>badpass_message</strong>: custom text shown after a wrong password.</li>
-<li><strong>logfile</strong>: one line per command (date, user, terminal, directory, target user, command), kept in <code>/var/log/sudo/</code>.</li>
-<li><strong>log_input / log_output</strong>: records everything typed and displayed during the command, like a camera. Sessions can be replayed with <code>sudoreplay</code>.</li>
-<li><strong>iolog_dir</strong>: where those recordings are stored (<code>/var/log/sudo</code>), on the separate <code>/var/log</code> volume so they cannot fill <code>/</code>.</li>
-<li><strong>requiretty</strong>: sudo only works from a real terminal (TTY). A script run by cron or a compromised web service cannot use sudo silently.</li>
-<li><strong>secure_path</strong>: replaces the user's <code>PATH</code> with a fixed list of safe folders, so sudo never runs a fake program placed early in the user's PATH.</li>
-</ul>
+<h3 id="reading-a-rule">Reading a rule</h3>
+<pre><code>%sudo   ALL = (ALL:ALL)   ALL
+  ①      ②       ③         ④
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>① <code>%sudo</code></td>
+<td><strong>who</strong>: <code>%</code> means a group, so every member of <code>sudo</code>. Without <code>%</code> it would be a user name</td>
+</tr>
+<tr>
+<td>② <code>ALL</code></td>
+<td><strong>on which host</strong>: useful when one file is shared by several servers</td>
+</tr>
+<tr>
+<td>③ <code>(ALL:ALL)</code></td>
+<td><strong>as whom</strong>: any target user, then any target group (in practice, root)</td>
+</tr>
+<tr>
+<td>④ <code>ALL</code></td>
+<td><strong>which commands</strong>: all of them</td>
+</tr>
+</tbody>
+</table>
+<p>In plain words: <em>"members of the group sudo, on this machine, may run any command as anyone"</em>. The rule could be much narrower, for example only <code>/usr/bin/systemctl restart sshd</code>.</p>
+<p>Lines that start with <strong><code>Defaults</code></strong> give no right at all: they set <strong>how</strong> sudo behaves (attempts, messages, logs). They are where the subject's requirements go.</p>
 <h3 id="wheel-sudo-and-rocky">wheel, sudo and Rocky</h3>
-<p>On Rocky, <code>/etc/sudoers</code> already contains <code>%wheel ALL=(ALL) ALL</code>: members of <strong>wheel</strong> are administrators out of the box. The subject speaks of a <strong>sudo</strong> group, the Debian name. Two clean options exist: create a <code>sudo</code> group and give it its own rule in <code>sudoers.d</code>, or rely on wheel and explain why. Either way, the important idea is the same: <strong>rights are given to a group</strong>, and becoming an administrator is just joining it.</p>
+<p>Rocky's <code>/etc/sudoers</code> already contains <code>%wheel ALL=(ALL) ALL</code>: members of <strong>wheel</strong> are administrators out of the box. A commented variant, <code># %wheel ALL=(ALL) NOPASSWD: ALL</code>, would remove the password prompt; it stays disabled. The subject speaks of a <strong>sudo</strong> group, the Debian name, which Rocky does not have: I created it in step 2, and a group is only a name until a rule mentions it. That is why <code>sudo</code> refused me in step 2 and accepts me now.</p>
+<h3 id="visudo-the-safety-net">visudo, the safety net</h3>
+<p>One syntax error in a sudoers file breaks sudo <strong>for everyone</strong>, and without sudo nobody can fix it (except with root's password). <strong><code>visudo</code></strong> prevents that:</p>
+<ol>
+<li>it opens a <strong>temporary copy</strong> (<code>sudo_config.tmp</code>),</li>
+<li>on save, it <strong>checks the syntax</strong>,</li>
+<li>if something is wrong it refuses and asks <em>What now?</em>: <code>e</code> to edit again, <code>x</code> to quit without saving.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>visudo</code></td>
+<td>edit <code>/etc/sudoers</code></td>
+</tr>
+<tr>
+<td><code>visudo -f /etc/sudoers.d/sudo_config</code></td>
+<td><code>-f</code>: edit <strong>this</strong> file instead</td>
+</tr>
+<tr>
+<td><code>visudo -c</code></td>
+<td><code>-c</code>: <strong>check</strong> every sudoers file without opening anything (<code>parsed OK</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>visudo opens the <strong>vi</strong> editor: <code>i</code> to start typing, <code>Esc</code> to stop, <code>:wq</code> to save and quit, <code>:q!</code> to quit without saving.</p>
+<h3 id="the-five-requirements-of-the-subject">The five requirements of the subject</h3>
+<p>Each requirement becomes one or two <code>Defaults</code> options:</p>
+<table>
+<thead>
+<tr>
+<th>Subject</th>
+<th>Option</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>"limited to 3 attempts in the event of an incorrect password"</em></td>
+<td><code>passwd_tries</code></td>
+<td>someone in front of an open session cannot guess forever</td>
+</tr>
+<tr>
+<td><em>"a custom message … if an incorrect password is entered"</em></td>
+<td><code>badpass_message</code></td>
+<td>replaces <em>Sorry, try again</em>; shown after each wrong try except the last</td>
+</tr>
+<tr>
+<td><em>"each action … logged, including inputs and outputs … in /var/log/sudo/"</em></td>
+<td><code>logfile</code>, <code>log_input</code>, <code>log_output</code>, <code>iolog_dir</code></td>
+<td>a register of commands plus a full recording of what was typed and displayed</td>
+</tr>
+<tr>
+<td><em>"the TTY mode has to be enabled"</em></td>
+<td><code>requiretty</code></td>
+<td>sudo only works from a real terminal</td>
+</tr>
+<tr>
+<td><em>"the paths that can be used by sudo must also be restricted"</em></td>
+<td><code>secure_path</code></td>
+<td>sudo looks for programs only in system folders</td>
+</tr>
+</tbody>
+</table>
+<p>The log folder must exist before sudo writes into it, and should be readable by root only (<code>700</code>): those recordings can contain sensitive output, and a user must not be able to erase their own tracks. It sits on the separate <code>/var/log</code> volume, so even huge logs cannot fill <code>/</code>.</p>
+<h3 id="path-and-secure-path">PATH and secure_path</h3>
+<p>When I type <code>ls</code>, the shell looks for a program called <code>ls</code> in the folders listed in <strong><code>PATH</code></strong>, in order. If an attacker manages to put a fake <code>ls</code> in a folder that comes <strong>first</strong> in my PATH (say <code>/home/haait-ba/bin</code>), a <code>sudo ls</code> would run <strong>their</strong> program as root. <code>secure_path</code> makes sudo ignore my PATH and use a fixed list of system folders, writable only by root. The log lines prove it: every command appears with its full path, such as <code>COMMAND=/usr/bin/whoami</code>.</p>
+<h3 id="tty-what-a-terminal-is">TTY: what a terminal is</h3>
+<p>A <strong>TTY</strong> is a terminal where a human types. On this server there are two kinds:</p>
+<ul>
+<li><code>tty1</code>: the VirtualBox console;</li>
+<li><code>pts/0</code>, <code>pts/1</code>…: <em>pseudo-terminals</em>, created for each SSH session.</li>
+</ul>
+<p>A cron job, a web service or a command passed directly to SSH (<code>ssh host "sudo whoami"</code>) runs <strong>without</strong> a terminal. With <code>requiretty</code>, sudo refuses them: <em>"sorry, you must have a tty to run sudo"</em>. A compromised background program therefore cannot use sudo silently, which is also why the monitoring job of step 7 runs from root's own crontab.</p>
+<h3 id="when-a-setting-appears-twice">When a setting appears twice</h3>
+<p><code>sudo -l</code> lists every <code>Defaults</code> that applies to me, in reading order: first Rocky's (<code>env_reset</code>, <code>always_set_home</code>, its own <code>secure_path</code>…), then mine. When an option appears twice, <strong>the last value read wins</strong>. Files in <code>sudoers.d</code> are read after the end of <code>/etc/sudoers</code>, so my <code>secure_path</code> replaces Rocky's. In that output, <code>\:</code> is just how sudo prints a colon.</p>
 <h3 id="where-the-traces-go">Where the traces go</h3>
-<p>sudo leaves three kinds of traces, each useful for something different:</p>
 <table>
 <thead>
 <tr>
@@ -86,34 +207,82 @@
 </tr>
 <tr>
 <td><code>logfile</code></td>
-<td><code>/var/log/sudo/sudo.log</code> (path I choose)</td>
-<td>one readable line per command</td>
+<td><code>/var/log/sudo/sudo.log</code></td>
+<td>one readable entry per command</td>
 </tr>
 <tr>
 <td>I/O logs</td>
-<td><code>/var/log/sudo/</code> sub-folders, one per session</td>
+<td><code>/var/log/sudo/00/00/01</code>, <code>…/02</code>…</td>
 <td>exactly what was typed and displayed</td>
 </tr>
 </tbody>
 </table>
-<p><code>sudoreplay -l</code> lists the recorded sessions, and <code>sudoreplay &lt;id&gt;</code> replays one like a video. Those logs are readable by root only: a normal user cannot erase their own tracks.</p>
+<p>A <code>sudo.log</code> entry reads like this:</p>
+<pre><code>Dec 11 21:06:41 : haait-ba : TTY=pts/0 ; PWD=/ ; USER=root ; TSID=000001 ; COMMAND=/usr/bin/whoami
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>date and time</td>
+<td><strong>when</strong></td>
+</tr>
+<tr>
+<td><code>haait-ba</code></td>
+<td><strong>who</strong></td>
+</tr>
+<tr>
+<td><code>TTY=pts/0</code></td>
+<td><strong>from which terminal</strong> (here, an SSH session)</td>
+</tr>
+<tr>
+<td><code>PWD=/</code></td>
+<td><strong>in which folder</strong></td>
+</tr>
+<tr>
+<td><code>USER=root</code></td>
+<td><strong>as whom</strong></td>
+</tr>
+<tr>
+<td><code>TSID=000001</code></td>
+<td>the <strong>ID of the recording</strong> of that session</td>
+</tr>
+<tr>
+<td><code>COMMAND=…</code></td>
+<td><strong>what</strong>, with the full path</td>
+</tr>
+</tbody>
+</table>
+<p>Failed attempts are written too: <code>3 incorrect password attempts ; TTY=pts/0 ; …</code>. In <code>/var/log/sudo</code>, the file <code>seq</code> is the counter that gives the next TSID, and <code>00/</code> holds one sub-folder per recorded session.</p>
+<h3 id="replaying-a-session">Replaying a session</h3>
+<p><code>sudoreplay</code> lists and replays the recordings. By default it looks in <code>/var/log/sudo-io</code>, so it must be pointed at the folder chosen by the subject with <strong><code>-d</code></strong>:</p>
+<pre><code>sudo sudoreplay -d /var/log/sudo -l        # list every session (-l)
+sudo sudoreplay -d /var/log/sudo 000004    # replay session 000004 like a video
+</code></pre>
+<p>Even the commands used to read the logs are recorded: nothing done as root escapes the register.</p>
 <h3 id="classic-traps">Classic traps</h3>
 <ul>
-<li><strong>Editing <code>/etc/sudoers</code> with a normal editor</strong>: one typo and nobody can use sudo any more. Always <code>visudo</code>, or <code>visudo -f /etc/sudoers.d/&lt;file&gt;</code>.</li>
-<li><strong>Wrong mode on the file</strong>: sudo ignores a file that others can write to. Mode <code>0440</code>, owner root.</li>
-<li><strong>A dot or a <code>~</code> in the file name</strong>: files in <code>sudoers.d</code> whose names contain a <code>.</code> or end with <code>~</code> are skipped (that is how editor backup files are ignored).</li>
-<li><strong><code>requiretty</code> and scripts</strong>: cron jobs have no terminal, so they cannot use sudo. That is the goal, and why the monitoring job of step 7 runs directly in root's crontab.</li>
+<li><strong>Editing a sudoers file with a normal editor</strong>: one typo and nobody can use sudo any more. Always <code>visudo</code>.</li>
+<li><strong>File mode</strong>: sudo ignores a file that others can write to. Mode <code>0440</code>, owner root. visudo may create the file in <code>0640</code>, so I set <code>0440</code> myself: read-only even for root, changed only on purpose, through visudo.</li>
+<li><strong>A dot or a <code>~</code> in the file name</strong>: files in <code>sudoers.d</code> whose names contain a <code>.</code> or end with <code>~</code> are skipped (that is how editor backups are ignored). <code>sudo_config</code> works, <code>sudo.conf</code> would be silently ignored.</li>
+<li><strong><code>sudoreplay</code> without <code>-d</code></strong>: <em>unable to open /var/log/sudo-io</em>. The recordings are not lost, sudo is just looking in its default folder.</li>
+<li><strong>Testing with the right password</strong>: sudo then simply works. To see the message and the three attempts, run <code>sudo -k</code> and type a wrong password on purpose.</li>
 <li><strong><code>NOPASSWD</code></strong>: removes the password prompt. Convenient, but it turns any stolen session into root. Not used here.</li>
 </ul>
 <h3 id="checking-it">Checking it</h3>
-<pre><code>sudo -l                          # what my user may run
-sudo visudo -c                   # syntax of every sudoers file
-sudo ls -l /etc/sudoers.d/       # owner root, mode 0440
-sudo tail /var/log/sudo/sudo.log # one line per command
-sudo sudoreplay -l               # recorded sessions
-</code></pre>
-<p>A wrong password three times in a row shows the custom message and then gives up, which is the quickest way to see <code>passwd_tries</code> and <code>badpass_message</code> working.</p></article></div>
-<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#what-sudo-solves-fr">Ce que sudo résout</a><a href="#how-sudo-decides-fr">Comment sudo décide</a><a href="#the-sudoers-file-fr">Le fichier sudoers</a><a href="#the-options-required-by-the-subject-fr">Les options exigées par le sujet</a><a href="#wheel-sudo-and-rocky-fr">wheel, sudo et Rocky</a><a href="#where-the-traces-go-fr">Où vont les traces</a><a href="#classic-traps-fr">Pièges classiques</a><a href="#checking-it-fr">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="what-sudo-solves-fr">Ce que sudo résout</h3>
+<pre><code>sudo -l                                   # the Defaults and rules that apply to me
+sudo visudo -c                            # syntax of every sudoers file
+sudo ls -l /etc/sudoers.d/                # owner root, mode 0440
+sudo cat /var/log/sudo/sudo.log           # one entry per command
+sudo sudoreplay -d /var/log/sudo -l       # recorded sessions
+ssh user@host &quot;sudo whoami&quot;               # no TTY: must be refused
+</code></pre></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#ce-que-sudo-r-sout">Ce que sudo résout</a><a href="#le-bit-setuid-comment-le-programme-d-un-utilisateur-devient-root">Le bit setuid : comment le programme d'un utilisateur devient root</a><a href="#ce-que-fait-sudo-tape-par-tape">Ce que fait sudo, étape par étape</a><a href="#pam-le-guichet-commun-des-mots-de-passe">PAM, le guichet commun des mots de passe</a><a href="#le-ticket-de-5-minutes">Le ticket de 5 minutes</a><a href="#o-sont-les-r-gles">Où sont les règles</a><a href="#lire-une-r-gle">Lire une règle</a><a href="#wheel-sudo-et-rocky">wheel, sudo et Rocky</a><a href="#visudo-le-filet-de-s-curit">visudo, le filet de sécurité</a><a href="#les-cinq-exigences-du-sujet">Les cinq exigences du sujet</a><a href="#le-path-et-secure-path">Le PATH et secure_path</a><a href="#le-tty-ce-qu-est-un-terminal">Le TTY : ce qu'est un terminal</a><a href="#quand-un-r-glage-appara-t-deux-fois">Quand un réglage apparaît deux fois</a><a href="#o-vont-les-traces">Où vont les traces</a><a href="#rejouer-une-session">Rejouer une session</a><a href="#pi-ges-classiques">Pièges classiques</a><a href="#v-rification">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="ce-que-sudo-r-sout">Ce que sudo résout</h3>
 <p>Certaines actions demandent les droits root : installer des paquets, modifier <code>/etc</code>, redémarrer des services. Il y a deux façons de les obtenir :</p>
 <table>
 <thead>
@@ -151,32 +320,153 @@ sudo sudoreplay -l               # recorded sessions
 </tr>
 </tbody>
 </table>
-<p>sudo applique le <strong>moindre privilège</strong> (les droits root seulement pour la commande qui en a besoin) et la <strong>traçabilité</strong> (chaque action appartient à une personne).</p>
-<h3 id="how-sudo-decides-fr">Comment sudo décide</h3>
-<p><code>sudo</code> appartient à root et porte le bit <strong>setuid</strong> (<code>-rwsr-xr-x</code>) : il s'exécute avec les droits de root même quand un utilisateur normal le lance. Ensuite il lit ses règles, vérifie si mon utilisateur ou l'un de mes groupes a le droit de lancer la commande, demande <strong>mon</strong> mot de passe via PAM, puis exécute la commande en root en écrivant une ligne de journal. Après un mot de passe correct, il ne le redemande pas pendant 5 minutes (<code>sudo -k</code> l'oublie).</p>
-<h3 id="the-sudoers-file-fr">Le fichier sudoers</h3>
+<p>sudo applique le <strong>moindre privilège</strong> (les droits root seulement pour la commande qui en a besoin) et la <strong>traçabilité</strong> (chaque action appartient à une personne). Avec l'image d'une salle des serveurs : <code>su</code> est une clé unique que tout le monde copie ; <code>sudo</code> est un badge personnel, vérifié par un gardien qui tient un registre.</p>
+<h3 id="le-bit-setuid-comment-le-programme-d-un-utilisateur-devient-root">Le bit setuid : comment le programme d'un utilisateur devient root</h3>
+<p>Chaque programme que je lance hérite de mon identité (UID 1000). Alors comment <code>sudo</code>, lancé par moi, peut-il agir en root ? Grâce à un droit spécial, le bit <strong>setuid</strong> : <em>« quelle que soit la personne qui lance ce programme, il tourne avec l'identité du <strong>propriétaire</strong> du fichier »</em>.</p>
+<pre><code>ls -l /usr/bin/sudo
+---s--x--x. 1 root root ... /usr/bin/sudo
+   ↑ s à la place de x = setuid
+</code></pre>
+<p><code>/usr/bin/sudo</code> appartient à root et porte ce bit : il <strong>démarre donc toujours en root</strong>. Sur Rocky, son mode est <code>4111</code> : personne ne peut même lire ni copier le programme, seulement l'exécuter. <code>ls</code> affiche ces fichiers en rouge pour avertir. <code>passwd</code> utilise la même astuce, car il doit écrire dans <code>/etc/shadow</code>. Un programme setuid root est puissant, il doit donc tout vérifier lui-même avant d'agir, et c'est exactement ce que fait sudo.</p>
+<h3 id="ce-que-fait-sudo-tape-par-tape">Ce que fait sudo, étape par étape</h3>
+<p>Quand je tape <code>sudo whoami</code> :</p>
+<ol>
+<li>Il <strong>démarre en root</strong> (setuid).</li>
+<li>Il <strong>lit ses règles</strong> dans <code>/etc/sudoers</code> et <code>/etc/sudoers.d/</code> : mon utilisateur, ou un de mes groupes, a-t-il le droit de lancer ceci ? Sinon : <em>« not in the sudoers file »</em>.</li>
+<li>Il <strong>vérifie le terminal</strong> (<code>requiretty</code>) et demande <strong>mon</strong> mot de passe, vérifié par <strong>PAM</strong>.</li>
+<li>Il <strong>écrit une trace</strong> : la ligne de log, et l'enregistrement de la session.</li>
+<li>Il <strong>lance cette seule commande en root</strong>, avec un environnement propre et un <code>PATH</code> sûr.</li>
+</ol>
+<h3 id="pam-le-guichet-commun-des-mots-de-passe">PAM, le guichet commun des mots de passe</h3>
+<p><strong>PAM</strong> (<em>Pluggable Authentication Modules</em>) est le service commun qui vérifie qui je suis. Au lieu que chaque programme vérifie les mots de passe à sa façon, ils demandent tous à PAM :</p>
+<pre><code>login ─┐
+su    ─┼──→  PAM  ──→ /etc/shadow ──→ OK / refusé
+sudo  ─┤
+sshd  ─┘
+</code></pre>
+<p>Sa configuration se trouve dans <code>/etc/pam.d/</code>, un fichier par programme. La politique de mots de passe de l'étape 4 (longueur, majuscules, chiffres…) est aussi un module PAM, <code>pam_pwquality</code> : elle s'applique donc à tous les programmes d'un coup.</p>
+<h3 id="le-ticket-de-5-minutes">Le ticket de 5 minutes</h3>
+<p>Après un bon mot de passe, sudo crée un <strong>ticket</strong> pour mon utilisateur <strong>sur ce terminal</strong>. Pendant 5 minutes, il ne redemande rien. Le ticket est lié au terminal : une autre console ou une autre session SSH doit retaper le mot de passe. <code>sudo -k</code> détruit le ticket tout de suite, ce qui est indispensable pour tester le message d'erreur et les trois essais.</p>
+<h3 id="o-sont-les-r-gles">Où sont les règles</h3>
 <ul>
-<li><code>/etc/sudoers</code> est le fichier principal. À la fin, <code>#includedir /etc/sudoers.d</code> charge tous les fichiers de ce dossier (le <code>#</code> est ici une directive, pas un commentaire).</li>
-<li>Les règles personnalisées vont dans un fichier sous <code>/etc/sudoers.d/</code> : les mises à jour de paquets peuvent remplacer <code>/etc/sudoers</code>, mais ne touchent jamais à mon propre fichier.</li>
-<li>Une seule erreur de syntaxe casse sudo <strong>pour tout le monde</strong>. <strong><code>visudo</code></strong> modifie une copie, vérifie la syntaxe avant d'enregistrer et refuse un fichier cassé. <code>visudo -c</code> vérifie tous les fichiers.</li>
-<li>Les fichiers de <code>sudoers.d</code> doivent avoir le mode <code>0440</code>, sinon sudo les ignore.</li>
+<li><strong><code>/etc/sudoers</code></strong> est le fichier principal, livré par Rocky. Sa dernière ligne, <code>@includedir /etc/sudoers.d</code>, fait lire aussi à sudo tous les fichiers de ce dossier. Les anciennes versions (et Debian) écrivent <code>#includedir</code> : là, le <code>#</code> est une directive, pas un commentaire, d'où l'apparition de la forme moderne avec <code>@</code>.</li>
+<li><strong><code>/etc/sudoers.d/</code></strong> contient mes propres règles, dans un fichier que je nomme moi-même (<code>sudo_config</code>). Une mise à jour peut remplacer <code>/etc/sudoers</code>, mais ne touche jamais à mon fichier.</li>
 </ul>
-<p>Une règle se lit ainsi : <code>%sudo ALL=(ALL:ALL) ALL</code> signifie « les membres du groupe <strong>sudo</strong> (<code>%</code> = groupe), sur n'importe quelle machine, peuvent lancer n'importe quelle commande en tant que n'importe quel utilisateur et groupe ».</p>
-<h3 id="the-options-required-by-the-subject-fr">Les options exigées par le sujet</h3>
-<p>Toutes les exigences sont des options <code>Defaults</code>, qui changent le comportement de sudo :</p>
+<h3 id="lire-une-r-gle">Lire une règle</h3>
+<pre><code>%sudo   ALL = (ALL:ALL)   ALL
+  ①      ②       ③         ④
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Morceau</th>
+<th>Sens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>① <code>%sudo</code></td>
+<td><strong>qui</strong> : <code>%</code> désigne un groupe, donc tous les membres de <code>sudo</code>. Sans <code>%</code>, ce serait un nom d'utilisateur</td>
+</tr>
+<tr>
+<td>② <code>ALL</code></td>
+<td><strong>sur quelle machine</strong> : utile quand un même fichier est partagé entre plusieurs serveurs</td>
+</tr>
+<tr>
+<td>③ <code>(ALL:ALL)</code></td>
+<td><strong>en tant que qui</strong> : n'importe quel utilisateur, puis n'importe quel groupe (en pratique, root)</td>
+</tr>
+<tr>
+<td>④ <code>ALL</code></td>
+<td><strong>quelles commandes</strong> : toutes</td>
+</tr>
+</tbody>
+</table>
+<p>En clair : <em>« les membres du groupe sudo, sur cette machine, peuvent lancer n'importe quelle commande en tant que n'importe qui »</em>. La règle pourrait être bien plus étroite, par exemple seulement <code>/usr/bin/systemctl restart sshd</code>.</p>
+<p>Les lignes qui commencent par <strong><code>Defaults</code></strong> ne donnent aucun droit : elles règlent <strong>comment</strong> sudo se comporte (essais, messages, logs). C'est là que vont les exigences du sujet.</p>
+<h3 id="wheel-sudo-et-rocky">wheel, sudo et Rocky</h3>
+<p>Le <code>/etc/sudoers</code> de Rocky contient déjà <code>%wheel ALL=(ALL) ALL</code> : les membres de <strong>wheel</strong> sont administrateurs dès l'installation. Une variante commentée, <code># %wheel ALL=(ALL) NOPASSWD: ALL</code>, supprimerait la demande de mot de passe ; elle reste désactivée. Le sujet parle d'un groupe <strong>sudo</strong>, le nom utilisé sur Debian, que Rocky n'a pas : je l'ai créé à l'étape 2, et un groupe n'est qu'un nom tant qu'aucune règle ne le mentionne. C'est pour ça que <code>sudo</code> me refusait à l'étape 2 et m'accepte maintenant.</p>
+<h3 id="visudo-le-filet-de-s-curit">visudo, le filet de sécurité</h3>
+<p>Une seule erreur de syntaxe dans un fichier sudoers casse sudo <strong>pour tout le monde</strong>, et sans sudo, personne ne peut le réparer (sauf avec le mot de passe root). <strong><code>visudo</code></strong> l'empêche :</p>
+<ol>
+<li>il ouvre une <strong>copie temporaire</strong> (<code>sudo_config.tmp</code>),</li>
+<li>à l'enregistrement, il <strong>vérifie la syntaxe</strong>,</li>
+<li>en cas d'erreur, il refuse et demande <em>What now?</em> : <code>e</code> pour corriger, <code>x</code> pour quitter sans enregistrer.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Commande</th>
+<th>Effet</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>visudo</code></td>
+<td>modifie <code>/etc/sudoers</code></td>
+</tr>
+<tr>
+<td><code>visudo -f /etc/sudoers.d/sudo_config</code></td>
+<td><code>-f</code> : modifie <strong>ce</strong> fichier à la place</td>
+</tr>
+<tr>
+<td><code>visudo -c</code></td>
+<td><code>-c</code> : <strong>vérifie</strong> tous les fichiers sudoers sans rien ouvrir (<code>parsed OK</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>visudo ouvre l'éditeur <strong>vi</strong> : <code>i</code> pour écrire, <code>Esc</code> pour arrêter, <code>:wq</code> pour enregistrer et quitter, <code>:q!</code> pour quitter sans enregistrer.</p>
+<h3 id="les-cinq-exigences-du-sujet">Les cinq exigences du sujet</h3>
+<p>Chaque exigence devient une ou deux options <code>Defaults</code> :</p>
+<table>
+<thead>
+<tr>
+<th>Sujet</th>
+<th>Option</th>
+<th>Pourquoi</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>« limited to 3 attempts in the event of an incorrect password »</em></td>
+<td><code>passwd_tries</code></td>
+<td>quelqu'un devant une session ouverte ne peut pas essayer à l'infini</td>
+</tr>
+<tr>
+<td><em>« a custom message … if an incorrect password is entered »</em></td>
+<td><code>badpass_message</code></td>
+<td>remplace <em>Sorry, try again</em> ; affiché après chaque mauvais essai sauf le dernier</td>
+</tr>
+<tr>
+<td><em>« each action … logged, including inputs and outputs … in /var/log/sudo/ »</em></td>
+<td><code>logfile</code>, <code>log_input</code>, <code>log_output</code>, <code>iolog_dir</code></td>
+<td>un registre des commandes, plus un enregistrement complet de ce qui a été tapé et affiché</td>
+</tr>
+<tr>
+<td><em>« the TTY mode has to be enabled »</em></td>
+<td><code>requiretty</code></td>
+<td>sudo ne marche que depuis un vrai terminal</td>
+</tr>
+<tr>
+<td><em>« the paths that can be used by sudo must also be restricted »</em></td>
+<td><code>secure_path</code></td>
+<td>sudo ne cherche les programmes que dans les dossiers système</td>
+</tr>
+</tbody>
+</table>
+<p>Le dossier des logs doit exister avant que sudo y écrive, et ne doit être lisible que par root (<code>700</code>) : ces enregistrements peuvent contenir des sorties sensibles, et un utilisateur ne doit pas pouvoir effacer ses propres traces. Il se trouve sur le volume séparé <code>/var/log</code> : même énormes, les logs ne peuvent pas remplir <code>/</code>.</p>
+<h3 id="le-path-et-secure-path">Le PATH et secure_path</h3>
+<p>Quand je tape <code>ls</code>, le shell cherche un programme nommé <code>ls</code> dans les dossiers listés dans le <strong><code>PATH</code></strong>, dans l'ordre. Si un attaquant réussit à placer un faux <code>ls</code> dans un dossier qui vient <strong>en premier</strong> dans mon PATH (par exemple <code>/home/haait-ba/bin</code>), un <code>sudo ls</code> lancerait <strong>son</strong> programme en root. <code>secure_path</code> fait ignorer mon PATH à sudo et utilise une liste fixe de dossiers système, modifiables par root seulement. Les lignes de log le prouvent : chaque commande apparaît avec son chemin complet, comme <code>COMMAND=/usr/bin/whoami</code>.</p>
+<h3 id="le-tty-ce-qu-est-un-terminal">Le TTY : ce qu'est un terminal</h3>
+<p>Un <strong>TTY</strong> est un terminal où un humain tape. Sur ce serveur, il y en a deux sortes :</p>
 <ul>
-<li><strong>passwd_tries</strong> : nombre d'essais avant que sudo abandonne (3). Ralentit quelqu'un qui devine un mot de passe sur une session ouverte.</li>
-<li><strong>badpass_message</strong> : texte personnalisé affiché après un mauvais mot de passe.</li>
-<li><strong>logfile</strong> : une ligne par commande (date, utilisateur, terminal, dossier, utilisateur cible, commande), gardée dans <code>/var/log/sudo/</code>.</li>
-<li><strong>log_input / log_output</strong> : enregistre tout ce qui est tapé et affiché pendant la commande, comme une caméra. Les sessions peuvent être rejouées avec <code>sudoreplay</code>.</li>
-<li><strong>iolog_dir</strong> : où ces enregistrements sont stockés (<code>/var/log/sudo</code>), sur le volume séparé <code>/var/log</code> pour qu'ils ne puissent pas remplir <code>/</code>.</li>
-<li><strong>requiretty</strong> : sudo ne fonctionne que depuis un vrai terminal (TTY). Un script lancé par cron ou un service web compromis ne peut pas utiliser sudo en silence.</li>
-<li><strong>secure_path</strong> : remplace le <code>PATH</code> de l'utilisateur par une liste fixe de dossiers sûrs, pour que sudo ne lance jamais un faux programme placé au début du PATH de l'utilisateur.</li>
+<li><code>tty1</code> : la console VirtualBox ;</li>
+<li><code>pts/0</code>, <code>pts/1</code>… : des <em>pseudo-terminaux</em>, créés pour chaque session SSH.</li>
 </ul>
-<h3 id="wheel-sudo-and-rocky-fr">wheel, sudo et Rocky</h3>
-<p>Sur Rocky, <code>/etc/sudoers</code> contient déjà <code>%wheel ALL=(ALL) ALL</code> : les membres de <strong>wheel</strong> sont administrateurs dès l'installation. Le sujet parle d'un groupe <strong>sudo</strong>, le nom utilisé par Debian. Deux options propres existent : créer un groupe <code>sudo</code> et lui donner sa propre règle dans <code>sudoers.d</code>, ou s'appuyer sur wheel et expliquer pourquoi. Dans les deux cas, l'idée importante est la même : <strong>les droits sont donnés à un groupe</strong>, et devenir administrateur, c'est simplement y entrer.</p>
-<h3 id="where-the-traces-go-fr">Où vont les traces</h3>
-<p>sudo laisse trois types de traces, chacune utile pour autre chose :</p>
+<p>Une tâche cron, un service web ou une commande passée directement à SSH (<code>ssh hôte "sudo whoami"</code>) tourne <strong>sans</strong> terminal. Avec <code>requiretty</code>, sudo les refuse : <em>« sorry, you must have a tty to run sudo »</em>. Un programme compromis en arrière-plan ne peut donc pas utiliser sudo en cachette ; c'est aussi pour ça que la tâche de monitoring de l'étape 7 tourne depuis la crontab de root.</p>
+<h3 id="quand-un-r-glage-appara-t-deux-fois">Quand un réglage apparaît deux fois</h3>
+<p><code>sudo -l</code> liste tous les <code>Defaults</code> qui s'appliquent à moi, dans l'ordre de lecture : d'abord ceux de Rocky (<code>env_reset</code>, <code>always_set_home</code>, son propre <code>secure_path</code>…), puis les miens. Quand une option apparaît deux fois, <strong>la dernière valeur lue gagne</strong>. Les fichiers de <code>sudoers.d</code> sont lus après la fin de <code>/etc/sudoers</code>, donc mon <code>secure_path</code> remplace celui de Rocky. Dans cette sortie, <code>\:</code> est simplement la façon dont sudo affiche un deux-points.</p>
+<h3 id="o-vont-les-traces">Où vont les traces</h3>
 <table>
 <thead>
 <tr>
@@ -193,31 +483,179 @@ sudo sudoreplay -l               # recorded sessions
 </tr>
 <tr>
 <td><code>logfile</code></td>
-<td><code>/var/log/sudo/sudo.log</code> (chemin que je choisis)</td>
-<td>une ligne lisible par commande</td>
+<td><code>/var/log/sudo/sudo.log</code></td>
+<td>une entrée lisible par commande</td>
 </tr>
 <tr>
-<td>Journaux d'E/S</td>
-<td>sous-dossiers de <code>/var/log/sudo/</code>, un par session</td>
+<td>logs d'E/S</td>
+<td><code>/var/log/sudo/00/00/01</code>, <code>…/02</code>…</td>
 <td>exactement ce qui a été tapé et affiché</td>
 </tr>
 </tbody>
 </table>
-<p><code>sudoreplay -l</code> liste les sessions enregistrées, et <code>sudoreplay &lt;id&gt;</code> en rejoue une comme une vidéo. Ces journaux ne sont lisibles que par root : un utilisateur normal ne peut pas effacer ses propres traces.</p>
-<h3 id="classic-traps-fr">Pièges classiques</h3>
-<ul>
-<li><strong>Modifier <code>/etc/sudoers</code> avec un éditeur normal</strong> : une faute de frappe et plus personne ne peut utiliser sudo. Toujours <code>visudo</code>, ou <code>visudo -f /etc/sudoers.d/&lt;fichier&gt;</code>.</li>
-<li><strong>Mauvais mode sur le fichier</strong> : sudo ignore un fichier que d'autres peuvent modifier. Mode <code>0440</code>, propriétaire root.</li>
-<li><strong>Un point ou un <code>~</code> dans le nom du fichier</strong> : les fichiers de <code>sudoers.d</code> dont le nom contient un <code>.</code> ou finit par <code>~</code> sont ignorés (c'est ainsi que les sauvegardes des éditeurs sont écartées).</li>
-<li><strong><code>requiretty</code> et les scripts</strong> : les tâches cron n'ont pas de terminal, elles ne peuvent donc pas utiliser sudo. C'est voulu, et c'est pourquoi la tâche de monitoring de l'étape 7 tourne directement dans la crontab de root.</li>
-<li><strong><code>NOPASSWD</code></strong> : supprime la demande de mot de passe. Pratique, mais cela transforme toute session volée en root. Pas utilisé ici.</li>
-</ul>
-<h3 id="checking-it-fr">Vérification</h3>
-<pre><code>sudo -l                          # ce que mon utilisateur peut lancer
-sudo visudo -c                   # syntaxe de chaque fichier sudoers
-sudo ls -l /etc/sudoers.d/       # propriétaire root, mode 0440
-sudo tail /var/log/sudo/sudo.log # une ligne par commande
-sudo sudoreplay -l               # sessions enregistrées
+<p>Une entrée de <code>sudo.log</code> se lit ainsi :</p>
+<pre><code>Dec 11 21:06:41 : haait-ba : TTY=pts/0 ; PWD=/ ; USER=root ; TSID=000001 ; COMMAND=/usr/bin/whoami
 </code></pre>
-<p>Trois mauvais mots de passe d'affilée affichent le message personnalisé puis sudo abandonne : c'est le moyen le plus rapide de voir <code>passwd_tries</code> et <code>badpass_message</code> fonctionner.</p></article></div>
-<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/03-sudo-1.png" alt="sudo -l"> --><div class="slot">Screenshot 1<small>images/03-sudo-1.png</small></div><figcaption><code>sudo -l</code> · what my user may run</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/03-sudo-2.png" alt="sudo visudo -c"> --><div class="slot">Screenshot 2<small>images/03-sudo-2.png</small></div><figcaption><code>sudo visudo -c</code> · syntax of every sudoers file</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/03-sudo-3.png" alt="sudo ls -l /etc/sudoers.d/"> --><div class="slot">Screenshot 3<small>images/03-sudo-3.png</small></div><figcaption><code>sudo ls -l /etc/sudoers.d/</code> · owner root, mode 0440</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/03-sudo-4.png" alt="sudo tail /var/log/sudo/sudo.log"> --><div class="slot">Screenshot 4<small>images/03-sudo-4.png</small></div><figcaption><code>sudo tail /var/log/sudo/sudo.log</code> · one line per command</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/03-sudo-5.png" alt="sudo sudoreplay -l"> --><div class="slot">Screenshot 5<small>images/03-sudo-5.png</small></div><figcaption><code>sudo sudoreplay -l</code> · recorded sessions</figcaption></figure></div></section><div class="pn"><a href="02-users.html"><small>← Previous</small>Users &amp; groups</a><a class="r" href="04-passwords.html"><small>Next →</small>Password policy</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
+<table>
+<thead>
+<tr>
+<th>Champ</th>
+<th>Sens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>date et heure</td>
+<td><strong>quand</strong></td>
+</tr>
+<tr>
+<td><code>haait-ba</code></td>
+<td><strong>qui</strong></td>
+</tr>
+<tr>
+<td><code>TTY=pts/0</code></td>
+<td><strong>depuis quel terminal</strong> (ici, une session SSH)</td>
+</tr>
+<tr>
+<td><code>PWD=/</code></td>
+<td><strong>dans quel dossier</strong></td>
+</tr>
+<tr>
+<td><code>USER=root</code></td>
+<td><strong>en tant que qui</strong></td>
+</tr>
+<tr>
+<td><code>TSID=000001</code></td>
+<td>l'<strong>identifiant de l'enregistrement</strong> de cette session</td>
+</tr>
+<tr>
+<td><code>COMMAND=…</code></td>
+<td><strong>quoi</strong>, avec le chemin complet</td>
+</tr>
+</tbody>
+</table>
+<p>Les tentatives ratées sont notées aussi : <code>3 incorrect password attempts ; TTY=pts/0 ; …</code>. Dans <code>/var/log/sudo</code>, le fichier <code>seq</code> est le compteur qui donne le prochain TSID, et <code>00/</code> contient un sous-dossier par session enregistrée.</p>
+<h3 id="rejouer-une-session">Rejouer une session</h3>
+<p><code>sudoreplay</code> liste et rejoue les enregistrements. Par défaut, il cherche dans <code>/var/log/sudo-io</code> : il faut donc lui indiquer le dossier choisi par le sujet avec <strong><code>-d</code></strong> :</p>
+<pre><code>sudo sudoreplay -d /var/log/sudo -l        # liste toutes les sessions (-l)
+sudo sudoreplay -d /var/log/sudo 000004    # rejoue la session 000004 comme une vidéo
+</code></pre>
+<p>Même les commandes utilisées pour lire les logs sont enregistrées : rien de ce qui est fait en root n'échappe au registre.</p>
+<h3 id="pi-ges-classiques">Pièges classiques</h3>
+<ul>
+<li><strong>Modifier un fichier sudoers avec un éditeur normal</strong> : une faute de frappe, et plus personne ne peut utiliser sudo. Toujours <code>visudo</code>.</li>
+<li><strong>Les droits du fichier</strong> : sudo ignore un fichier modifiable par d'autres. Mode <code>0440</code>, propriétaire root. visudo peut créer le fichier en <code>0640</code>, donc je mets <code>0440</code> moi-même : lecture seule même pour root, modifié seulement exprès, avec visudo.</li>
+<li><strong>Un point ou un <code>~</code> dans le nom du fichier</strong> : les fichiers de <code>sudoers.d</code> dont le nom contient un <code>.</code> ou finit par <code>~</code> sont ignorés (c'est ainsi que les sauvegardes des éditeurs sont écartées). <code>sudo_config</code> marche, <code>sudo.conf</code> serait ignoré sans rien dire.</li>
+<li><strong><code>sudoreplay</code> sans <code>-d</code></strong> : <em>unable to open /var/log/sudo-io</em>. Les enregistrements ne sont pas perdus, sudo cherche juste dans son dossier par défaut.</li>
+<li><strong>Tester avec le bon mot de passe</strong> : sudo marche, tout simplement. Pour voir le message et les trois essais : <code>sudo -k</code>, puis un mauvais mot de passe exprès.</li>
+<li><strong><code>NOPASSWD</code></strong> : supprime la demande de mot de passe. Pratique, mais toute session volée devient root. Pas utilisé ici.</li>
+</ul>
+<h3 id="v-rification">Vérification</h3>
+<pre><code>sudo -l                                   # les Defaults et règles qui s'appliquent à moi
+sudo visudo -c                            # syntaxe de tous les fichiers sudoers
+sudo ls -l /etc/sudoers.d/                # propriétaire root, mode 0440
+sudo cat /var/log/sudo/sudo.log           # une entrée par commande
+sudo sudoreplay -d /var/log/sudo -l       # sessions enregistrées
+ssh user@hôte &quot;sudo whoami&quot;               # sans TTY : doit être refusé
+</code></pre></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div data-l="en"><h3 class="ph3" id="p3-check">1. Is sudo there?</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>su -
+rpm -q sudo
+ls -l /usr/bin/sudo
+ls -l /etc/sudoers.d/</code></pre><ul><li><code>su -</code> full root login: sudo does not work for me yet, so I configure it as root</li><li><code>rpm -q</code> <em>query</em>: is this package installed, and which version?</li><li><code>ls -l</code> long format: permissions, owner, size</li></ul></div>
+<figure class="step"><a href="../images/sudo/01-sudo-installe.jpg" target="_blank"><img src="../images/sudo/01-sudo-installe.jpg" alt="sudo 1.9.17 and its setuid bit" loading="lazy"></a><figcaption><b class="st">sudo 1.9.17 and its setuid bit</b><p><code>sudo-1.9.17…el10</code>: installed by default (el10 = Enterprise Linux 10). <code>---s--x--x root root</code>: the <b>s</b> is the setuid bit, so sudo always starts as root; no <code>r</code>, so nobody can read or copy the binary. <code>ls</code> paints it red as a warning. The <code>grep</code> found nothing because of two typos (<code>Wheel</code>, <code>includeir</code>): grep is case-sensitive. <code>sudoers.d</code> is empty: <code>total 0</code>.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>grep -E &quot;wheel|includedir&quot; /etc/sudoers</code></pre><ul><li><code>grep -E</code> <em>extended</em> pattern: <code>|</code> means “or”, so two words are searched at once</li></ul></div>
+<figure class="step"><a href="../images/sudo/02-sudoers-wheel.jpg" target="_blank"><img src="../images/sudo/02-sudoers-wheel.jpg" alt="Rocky&#x27;s own rule" loading="lazy"></a><figcaption><b class="st">Rocky's own rule</b><p><code>##</code> lines are comments. <code>%wheel ALL=(ALL) ALL</code> is Rocky's active rule: wheel members are administrators. The variant <code># %wheel … NOPASSWD: ALL</code> is disabled by its <code>#</code>: it would remove the password prompt.</p></figcaption></figure>
+<figure class="step"><a href="../images/sudo/03-sudoers-includedir.jpg" target="_blank"><img src="../images/sudo/03-sudoers-includedir.jpg" alt="@includedir" loading="lazy"></a><figcaption><b class="st">@includedir</b><p>With the right spelling, the last line appears: <code>@includedir /etc/sudoers.d</code>, the modern syntax (the <code>@</code> avoids any confusion with a comment; Debian still writes <code>#includedir</code>). It is what makes sudo read my own file.</p></figcaption></figure>
+<h3 class="ph3" id="p3-logs">2. The log folder</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>mkdir -p /var/log/sudo
+ls -ld /var/log/sudo</code></pre><ul><li><code>mkdir -p</code> creates the folder; <code>-p</code>: no error if it exists, parents created if needed</li><li><code>ls -ld</code> <code>-d</code>: the folder itself, not its content</li></ul></div>
+<figure class="step"><a href="../images/sudo/04-mkdir-logs.jpg" target="_blank"><img src="../images/sudo/04-mkdir-logs.jpg" alt="Created, but readable by all" loading="lazy"></a><figcaption><b class="st">Created, but readable by all</b><p>sudo does not create the folder of its log file, so I create it. Default mode <code>drwxr-xr-x</code>: everyone could read what will be recorded there.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>chmod 700 /var/log/sudo</code></pre><ul><li><code>chmod 700</code> <em>change mode</em>: <code>rwx</code> for the owner (4+2+1), nothing for group and others</li></ul></div>
+<figure class="step"><a href="../images/sudo/05-chmod-700.jpg" target="_blank"><img src="../images/sudo/05-chmod-700.jpg" alt="Root only 🔒" loading="lazy"></a><figcaption><b class="st">Root only 🔒</b><p><code>drwx------</code>: only root can enter. The recordings may contain sensitive output, and a user must not be able to read or erase their own tracks.</p></figcaption></figure>
+<h3 class="ph3" id="p3-visudo">3. Writing the rules with visudo</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>visudo -f /etc/sudoers.d/sudo_config</code></pre><ul><li><code>visudo</code> edits a sudoers file safely: works on a copy and checks the syntax before saving</li><li><code>-f</code> edit <b>this</b> file instead of <code>/etc/sudoers</code></li><li><code>vi</code> <code>i</code> type · <code>Esc</code> stop · <code>:wq</code> save and quit · <code>:q!</code> quit without saving</li></ul></div>
+<figure class="step"><a href="../images/sudo/06-visudo-vide.jpg" target="_blank"><img src="../images/sudo/06-visudo-vide.jpg" alt="Working on a copy" loading="lazy"></a><figcaption><b class="st">Working on a copy</b><p>The status line shows <code>"/etc/sudoers.d/sudo_config.tmp" 0L, 0B</code>: visudo edits a <b>temporary copy</b> (0 lines, 0 bytes). Only if the syntax is valid will it become the real file. I did this from VS Code's terminal, connected over SSH, to paste the lines instead of typing them.</p></figcaption></figure>
+<figure class="step"><a href="../images/sudo/07-sudo-config-cat.jpg" target="_blank"><img src="../images/sudo/07-sudo-config-cat.jpg" alt="Saved without error" loading="lazy"></a><figcaption><b class="st">Saved without error</b><p><code>visudo -f /etc/</code> fails: <code>-f</code> needs a file, not a folder. <code>visudo</code> alone opened the main file; I quit without change: <em>unchanged</em>. Then my file is saved: seven <code>Defaults</code> lines (one or two per requirement, blurred until my evaluation) and the rule <code>%sudo ALL=(ALL:ALL) ALL</code>.</p></figcaption></figure>
+<h3 class="ph3" id="p3-verify">4. Checking the file</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>ls -l /etc/sudoers.d/</code></pre><ul></ul></div>
+<figure class="step"><a href="../images/sudo/08-sudoers-d-perms.jpg" target="_blank"><img src="../images/sudo/08-sudoers-d-perms.jpg" alt="Mode 0640" loading="lazy"></a><figcaption><b class="st">Mode 0640</b><p>Owner root, 367 bytes, but mode <code>rw-r-----</code> (0640): root could modify it by accident. sudo accepts it, since nobody else can write to it, but the recommended mode is read-only.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>chmod 440 /etc/sudoers.d/sudo_config
+ls -l /etc/sudoers.d/
+visudo -c</code></pre><ul><li><code>chmod 440</code> read for owner and group, nothing for others, no write for anyone</li><li><code>visudo -c</code> <em>check</em>: parses every sudoers file without opening anything</li></ul></div>
+<figure class="step"><a href="../images/sudo/09-chmod440-visudo-c.jpg" target="_blank"><img src="../images/sudo/09-chmod440-visudo-c.jpg" alt="0440 and parsed OK ✅" loading="lazy"></a><figcaption><b class="st">0440 and parsed OK ✅</b><p><code>-r--r-----</code>: changed only on purpose, through visudo. <code>/etc/sudoers: parsed OK</code> and <code>/etc/sudoers.d/sudo_config: parsed OK</code>: both files are valid, and sudo does read mine.</p></figcaption></figure>
+<div class="call dont"><b>❌ Don't:</b> name the file with a dot (<code>sudo.conf</code>) or a trailing <code>~</code>: sudo silently skips it.</div>
+<h3 class="ph3" id="p3-test">5. Testing as haait-ba</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>exit
+sudo -k
+sudo whoami</code></pre><ul><li><code>exit</code> back to my own user</li><li><code>sudo -k</code> <em>kill</em> the 5-minute ticket, so sudo asks for the password again</li></ul></div>
+<figure class="step"><a href="../images/sudo/10-sudo-whoami-root.jpg" target="_blank"><img src="../images/sudo/10-sudo-whoami-root.jpg" alt="I am root now 😎" loading="lazy"></a><figcaption><b class="st">I am root now 😎</b><p>The same command that answered <em>not in the sudoers file</em> in step 2 now prints <b>root</b>: the rule for <code>%sudo</code> works, and sudo asked for <b>my</b> password. No lecture this time: it is shown only once per user.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo -l</code></pre><ul><li><code>-l</code> <em>list</em>: the Defaults and rules that apply to me</li></ul></div>
+<figure class="step"><a href="../images/sudo/11-sudo-l.jpg" target="_blank"><img src="../images/sudo/11-sudo-l.jpg" alt="What I may run" loading="lazy"></a><figcaption><b class="st">What I may run</b><p>First Rocky's Defaults (<code>env_reset</code>, <code>always_set_home</code>, its own <code>secure_path</code>…), then mine (blurred). <code>secure_path</code> appears twice: the <b>last one read wins</b>, and <code>sudoers.d</code> is read last, so mine applies. At the bottom: <code>(ALL : ALL) ALL</code>, my rule through the sudo group.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo -k
+sudo whoami      # wrong password, 3 times</code></pre><ul></ul></div>
+<figure class="step"><a href="../images/sudo/12-badpass-message.jpg" target="_blank"><img src="../images/sudo/12-badpass-message.jpg" alt="With great power… 🕷️" loading="lazy"></a><figcaption><b class="st">With great power… 🕷️</b><p>A wrong password on purpose: my custom <code>badpass_message</code> replaces <em>Sorry, try again</em>, then sudo asks again. Requirement 2 ✅</p></figcaption></figure>
+<figure class="step"><a href="../images/sudo/13-3-attempts.jpg" target="_blank"><img src="../images/sudo/13-3-attempts.jpg" alt="3 incorrect password attempts" loading="lazy"></a><figcaption><b class="st">3 incorrect password attempts</b><p>Message after tries 1 and 2; after the third, sudo prints <em>3 incorrect password attempts</em> and gives up. Requirement 1 ✅</p></figcaption></figure>
+<div class="call tip"><b>💡 Tip:</b> testing with the right password proves nothing about the message: sudo simply works. <code>sudo -k</code>, then a wrong password on purpose.</div>
+<h3 class="ph3" id="p3-traces">6. Reading the traces</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo cat /var/log/sudo/sudo.log
+sudo ls /var/log/sudo
+sudo sudoreplay -l</code></pre><ul><li><code>sudo cat</code> the folder is <code>700</code>, so reading it needs root</li></ul></div>
+<figure class="step"><a href="../images/sudo/14-sudo-log.jpg" target="_blank"><img src="../images/sudo/14-sudo-log.jpg" alt="The register" loading="lazy"></a><figcaption><b class="st">The register</b><p>One entry per command: when, who, <code>TTY=pts/0</code> (SSH), <code>PWD</code>, <code>USER=root</code>, the <code>TSID</code> of its recording and the <code>COMMAND</code> with its full path. The 21:12:34 entry logs my <b>3 incorrect password attempts</b>. The folder holds <code>00</code> (recordings), <code>seq</code> (the TSID counter) and <code>sudo.log</code>. <code>sudoreplay -l</code> fails: it looks in <code>/var/log/sudo-io</code> by default.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo sudoreplay -d /var/log/sudo -l
+sudo sudoreplay -d /var/log/sudo 000004</code></pre><ul><li><code>-d</code> the folder where the recordings are</li><li><code>-l</code> list the sessions</li><li><code>000004</code> replay that session (its TSID)</li></ul></div>
+<figure class="step"><a href="../images/sudo/15-sudoreplay.jpg" target="_blank"><img src="../images/sudo/15-sudoreplay.jpg" alt="Replay, like a video 🎬" loading="lazy"></a><figcaption><b class="st">Replay, like a video 🎬</b><p>Seven recorded sessions, even the failed <code>sudoreplay -l</code> (000006) and the listing itself (000007). Session 000004 is replayed: exactly what <code>cat</code> displayed at 21:13:20. <code>log_output</code> recorded the screen, <code>log_input</code> the keyboard. Requirement 3 ✅</p></figcaption></figure>
+<h3 class="ph3" id="p3-tty">7. No terminal, no sudo</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>ssh haait-ba@localhost -p 4242 &quot;sudo whoami&quot;</code></pre><ul><li><code>&quot;command&quot;</code> a command passed to ssh runs <b>without</b> a terminal, like a script</li><li><code>-p 4242</code> the VM's SSH port, forwarded by VirtualBox</li></ul></div>
+<figure class="step"><a href="../images/sudo/16-requiretty.jpg" target="_blank"><img src="../images/sudo/16-requiretty.jpg" alt="sorry, you must have a tty 🛡️" loading="lazy"></a><figcaption><b class="st">sorry, you must have a tty 🛡️</b><p>Run from my own computer: SSH accepts my password, but sudo refuses before asking anything, because there is no TTY. A compromised background program could not use sudo silently. Requirement 4 ✅ (Requirement 5, <code>secure_path</code>, shows in every <code>COMMAND=/usr/bin/…</code>.)</p></figcaption></figure>
+<div class="call tip"><b>💡 Bonus, VS Code over SSH:</b> the <em>Remote - SSH</em> extension opens VS Code inside the VM (host <code>localhost</code>, port <code>4242</code>). On Rocky minimal it first needs <code>tar</code> (<code>dnf install -y tar</code>). Connections appear <em>from 10.0.2.2</em>, VirtualBox's NAT gateway.</div></div><div data-l="fr"><h3 class="ph3" id="p3-check-fr">1. sudo est-il installé ?</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>su -
+rpm -q sudo
+ls -l /usr/bin/sudo
+ls -l /etc/sudoers.d/</code></pre><ul><li><code>su -</code> vraie session root : sudo ne marche pas encore pour moi, donc je le configure en root</li><li><code>rpm -q</code> <em>query</em> : ce paquet est-il installé, et en quelle version ?</li><li><code>ls -l</code> format long : droits, propriétaire, taille</li></ul></div>
+<figure class="step"><a href="../images/sudo/01-sudo-installe.jpg" target="_blank"><img src="../images/sudo/01-sudo-installe.jpg" alt="sudo 1.9.17 et son bit setuid" loading="lazy"></a><figcaption><b class="st">sudo 1.9.17 et son bit setuid</b><p><code>sudo-1.9.17…el10</code> : installé par défaut (el10 = Enterprise Linux 10). <code>---s--x--x root root</code> : le <b>s</b> est le bit setuid, donc sudo démarre toujours en root ; pas de <code>r</code>, donc personne ne peut lire ni copier le programme. <code>ls</code> l'affiche en rouge pour avertir. Le <code>grep</code> n'a rien trouvé à cause de deux fautes (<code>Wheel</code>, <code>includeir</code>) : grep distingue majuscules et minuscules. <code>sudoers.d</code> est vide : <code>total 0</code>.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>grep -E &quot;wheel|includedir&quot; /etc/sudoers</code></pre><ul><li><code>grep -E</code> motif <em>étendu</em> : <code>|</code> veut dire « ou », on cherche donc deux mots à la fois</li></ul></div>
+<figure class="step"><a href="../images/sudo/02-sudoers-wheel.jpg" target="_blank"><img src="../images/sudo/02-sudoers-wheel.jpg" alt="La règle de Rocky" loading="lazy"></a><figcaption><b class="st">La règle de Rocky</b><p>Les lignes <code>##</code> sont des commentaires. <code>%wheel ALL=(ALL) ALL</code> est la règle active de Rocky : les membres de wheel sont administrateurs. La variante <code># %wheel … NOPASSWD: ALL</code> est désactivée par son <code>#</code> : elle supprimerait la demande de mot de passe.</p></figcaption></figure>
+<figure class="step"><a href="../images/sudo/03-sudoers-includedir.jpg" target="_blank"><img src="../images/sudo/03-sudoers-includedir.jpg" alt="@includedir" loading="lazy"></a><figcaption><b class="st">@includedir</b><p>Avec la bonne orthographe, la dernière ligne apparaît : <code>@includedir /etc/sudoers.d</code>, la syntaxe moderne (le <code>@</code> évite toute confusion avec un commentaire ; Debian écrit encore <code>#includedir</code>). C'est elle qui fait lire mon propre fichier à sudo.</p></figcaption></figure>
+<h3 class="ph3" id="p3-logs-fr">2. Le dossier des logs</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>mkdir -p /var/log/sudo
+ls -ld /var/log/sudo</code></pre><ul><li><code>mkdir -p</code> crée le dossier ; <code>-p</code> : pas d'erreur s'il existe, parents créés si besoin</li><li><code>ls -ld</code> <code>-d</code> : le dossier lui-même, pas son contenu</li></ul></div>
+<figure class="step"><a href="../images/sudo/04-mkdir-logs.jpg" target="_blank"><img src="../images/sudo/04-mkdir-logs.jpg" alt="Créé, mais lisible par tous" loading="lazy"></a><figcaption><b class="st">Créé, mais lisible par tous</b><p>sudo ne crée pas le dossier de son fichier de log, donc je le crée. Mode par défaut <code>drwxr-xr-x</code> : tout le monde pourrait lire ce qui y sera enregistré.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>chmod 700 /var/log/sudo</code></pre><ul><li><code>chmod 700</code> <em>change mode</em> : <code>rwx</code> pour le propriétaire (4+2+1), rien pour le groupe et les autres</li></ul></div>
+<figure class="step"><a href="../images/sudo/05-chmod-700.jpg" target="_blank"><img src="../images/sudo/05-chmod-700.jpg" alt="Root seulement 🔒" loading="lazy"></a><figcaption><b class="st">Root seulement 🔒</b><p><code>drwx------</code> : seul root peut y entrer. Les enregistrements peuvent contenir des sorties sensibles, et un utilisateur ne doit pas pouvoir lire ni effacer ses propres traces.</p></figcaption></figure>
+<h3 class="ph3" id="p3-visudo-fr">3. Écrire les règles avec visudo</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>visudo -f /etc/sudoers.d/sudo_config</code></pre><ul><li><code>visudo</code> modifie un fichier sudoers sans risque : travaille sur une copie et vérifie la syntaxe avant d'enregistrer</li><li><code>-f</code> éditer <b>ce</b> fichier au lieu de <code>/etc/sudoers</code></li><li><code>vi</code> <code>i</code> écrire · <code>Esc</code> arrêter · <code>:wq</code> enregistrer et quitter · <code>:q!</code> quitter sans enregistrer</li></ul></div>
+<figure class="step"><a href="../images/sudo/06-visudo-vide.jpg" target="_blank"><img src="../images/sudo/06-visudo-vide.jpg" alt="Une copie de travail" loading="lazy"></a><figcaption><b class="st">Une copie de travail</b><p>La ligne d'état affiche <code>"/etc/sudoers.d/sudo_config.tmp" 0L, 0B</code> : visudo modifie une <b>copie temporaire</b> (0 ligne, 0 octet). Elle ne deviendra le vrai fichier que si la syntaxe est valide. Je l'ai fait depuis le terminal de VS Code connecté en SSH, pour coller les lignes au lieu de les taper.</p></figcaption></figure>
+<figure class="step"><a href="../images/sudo/07-sudo-config-cat.jpg" target="_blank"><img src="../images/sudo/07-sudo-config-cat.jpg" alt="Enregistré sans erreur" loading="lazy"></a><figcaption><b class="st">Enregistré sans erreur</b><p><code>visudo -f /etc/</code> échoue : <code>-f</code> attend un fichier, pas un dossier. <code>visudo</code> seul a ouvert le fichier principal ; je suis sortie sans rien changer : <em>unchanged</em>. Puis mon fichier est enregistré : sept lignes <code>Defaults</code> (une ou deux par consigne, floutées jusqu'à mon évaluation) et la règle <code>%sudo ALL=(ALL:ALL) ALL</code>.</p></figcaption></figure>
+<h3 class="ph3" id="p3-verify-fr">4. Vérifier le fichier</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>ls -l /etc/sudoers.d/</code></pre><ul></ul></div>
+<figure class="step"><a href="../images/sudo/08-sudoers-d-perms.jpg" target="_blank"><img src="../images/sudo/08-sudoers-d-perms.jpg" alt="Mode 0640" loading="lazy"></a><figcaption><b class="st">Mode 0640</b><p>Propriétaire root, 367 octets, mais mode <code>rw-r-----</code> (0640) : root pourrait le modifier par accident. sudo l'accepte, puisque personne d'autre ne peut y écrire, mais le mode recommandé est la lecture seule.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>chmod 440 /etc/sudoers.d/sudo_config
+ls -l /etc/sudoers.d/
+visudo -c</code></pre><ul><li><code>chmod 440</code> lecture pour le propriétaire et le groupe, rien pour les autres, écriture pour personne</li><li><code>visudo -c</code> <em>check</em> : analyse tous les fichiers sudoers sans rien ouvrir</li></ul></div>
+<figure class="step"><a href="../images/sudo/09-chmod440-visudo-c.jpg" target="_blank"><img src="../images/sudo/09-chmod440-visudo-c.jpg" alt="0440 et parsed OK ✅" loading="lazy"></a><figcaption><b class="st">0440 et parsed OK ✅</b><p><code>-r--r-----</code> : modifiable seulement exprès, avec visudo. <code>/etc/sudoers: parsed OK</code> et <code>/etc/sudoers.d/sudo_config: parsed OK</code> : les deux fichiers sont valides, et sudo lit bien le mien.</p></figcaption></figure>
+<div class="call dont"><b>❌ À ne pas faire :</b> nommer le fichier avec un point (<code>sudo.conf</code>) ou un <code>~</code> final : sudo l'ignore sans rien dire.</div>
+<h3 class="ph3" id="p3-test-fr">5. Tester en haait-ba</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>exit
+sudo -k
+sudo whoami</code></pre><ul><li><code>exit</code> retour à mon utilisateur</li><li><code>sudo -k</code> <em>kill</em> : efface le ticket de 5 minutes, pour que sudo redemande le mot de passe</li></ul></div>
+<figure class="step"><a href="../images/sudo/10-sudo-whoami-root.jpg" target="_blank"><img src="../images/sudo/10-sudo-whoami-root.jpg" alt="Je suis root maintenant 😎" loading="lazy"></a><figcaption><b class="st">Je suis root maintenant 😎</b><p>La même commande qui répondait <em>not in the sudoers file</em> à l'étape 2 affiche maintenant <b>root</b> : la règle pour <code>%sudo</code> fonctionne, et sudo a demandé <b>mon</b> mot de passe. Pas de sermon cette fois : il ne s'affiche qu'une fois par utilisateur.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo -l</code></pre><ul><li><code>-l</code> <em>list</em> : les Defaults et les règles qui s'appliquent à moi</li></ul></div>
+<figure class="step"><a href="../images/sudo/11-sudo-l.jpg" target="_blank"><img src="../images/sudo/11-sudo-l.jpg" alt="Ce que j&#x27;ai le droit de faire" loading="lazy"></a><figcaption><b class="st">Ce que j'ai le droit de faire</b><p>D'abord les Defaults de Rocky (<code>env_reset</code>, <code>always_set_home</code>, son propre <code>secure_path</code>…), puis les miens (floutés). <code>secure_path</code> apparaît deux fois : <b>le dernier lu gagne</b>, et <code>sudoers.d</code> est lu en dernier, donc c'est le mien qui s'applique. En bas : <code>(ALL : ALL) ALL</code>, ma règle via le groupe sudo.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo -k
+sudo whoami      # mauvais mot de passe, 3 fois</code></pre><ul></ul></div>
+<figure class="step"><a href="../images/sudo/12-badpass-message.jpg" target="_blank"><img src="../images/sudo/12-badpass-message.jpg" alt="With great power… 🕷️" loading="lazy"></a><figcaption><b class="st">With great power… 🕷️</b><p>Un mauvais mot de passe exprès : mon <code>badpass_message</code> remplace <em>Sorry, try again</em>, puis sudo redemande. Consigne 2 ✅</p></figcaption></figure>
+<figure class="step"><a href="../images/sudo/13-3-attempts.jpg" target="_blank"><img src="../images/sudo/13-3-attempts.jpg" alt="3 incorrect password attempts" loading="lazy"></a><figcaption><b class="st">3 incorrect password attempts</b><p>Le message après les essais 1 et 2 ; après le troisième, sudo affiche <em>3 incorrect password attempts</em> et abandonne. Consigne 1 ✅</p></figcaption></figure>
+<div class="call tip"><b>💡 Astuce :</b> tester avec le bon mot de passe ne prouve rien sur le message : sudo marche, tout simplement. <code>sudo -k</code>, puis un mauvais mot de passe exprès.</div>
+<h3 class="ph3" id="p3-traces-fr">6. Lire les traces</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo cat /var/log/sudo/sudo.log
+sudo ls /var/log/sudo
+sudo sudoreplay -l</code></pre><ul><li><code>sudo cat</code> le dossier est en <code>700</code>, donc le lire demande root</li></ul></div>
+<figure class="step"><a href="../images/sudo/14-sudo-log.jpg" target="_blank"><img src="../images/sudo/14-sudo-log.jpg" alt="Le registre" loading="lazy"></a><figcaption><b class="st">Le registre</b><p>Une entrée par commande : quand, qui, <code>TTY=pts/0</code> (SSH), <code>PWD</code>, <code>USER=root</code>, le <code>TSID</code> de son enregistrement et la <code>COMMAND</code> avec son chemin complet. L'entrée de 21:12:34 note mes <b>3 incorrect password attempts</b>. Le dossier contient <code>00</code> (les enregistrements), <code>seq</code> (le compteur des TSID) et <code>sudo.log</code>. <code>sudoreplay -l</code> échoue : par défaut, il cherche dans <code>/var/log/sudo-io</code>.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo sudoreplay -d /var/log/sudo -l
+sudo sudoreplay -d /var/log/sudo 000004</code></pre><ul><li><code>-d</code> le dossier où sont les enregistrements</li><li><code>-l</code> liste les sessions</li><li><code>000004</code> rejoue cette session (son TSID)</li></ul></div>
+<figure class="step"><a href="../images/sudo/15-sudoreplay.jpg" target="_blank"><img src="../images/sudo/15-sudoreplay.jpg" alt="Rejouer, comme une vidéo 🎬" loading="lazy"></a><figcaption><b class="st">Rejouer, comme une vidéo 🎬</b><p>Sept sessions enregistrées, même le <code>sudoreplay -l</code> raté (000006) et la liste elle-même (000007). La session 000004 est rejouée : exactement ce que <code>cat</code> a affiché à 21:13:20. <code>log_output</code> a enregistré l'écran, <code>log_input</code> le clavier. Consigne 3 ✅</p></figcaption></figure>
+<h3 class="ph3" id="p3-tty-fr">7. Pas de terminal, pas de sudo</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>ssh haait-ba@localhost -p 4242 &quot;sudo whoami&quot;</code></pre><ul><li><code>&quot;command&quot;</code> une commande passée à ssh s'exécute <b>sans</b> terminal, comme un script</li><li><code>-p 4242</code> le port SSH de la VM, redirigé par VirtualBox</li></ul></div>
+<figure class="step"><a href="../images/sudo/16-requiretty.jpg" target="_blank"><img src="../images/sudo/16-requiretty.jpg" alt="sorry, you must have a tty 🛡️" loading="lazy"></a><figcaption><b class="st">sorry, you must have a tty 🛡️</b><p>Lancé depuis mon ordinateur : SSH accepte mon mot de passe, mais sudo refuse avant de demander quoi que ce soit, car il n'y a pas de TTY. Un programme compromis en arrière-plan ne pourrait pas utiliser sudo en cachette. Consigne 4 ✅ (La consigne 5, <code>secure_path</code>, se voit dans chaque <code>COMMAND=/usr/bin/…</code>.)</p></figcaption></figure>
+<div class="call tip"><b>💡 Bonus, VS Code en SSH :</b> l'extension <em>Remote - SSH</em> ouvre VS Code dans la VM (hôte <code>localhost</code>, port <code>4242</code>). Sur Rocky minimal, il faut d'abord <code>tar</code> (<code>dnf install -y tar</code>). Les connexions apparaissent <em>from 10.0.2.2</em>, la passerelle NAT de VirtualBox.</div></div></section><div class="pn"><a href="02-users.html"><small>← Previous</small>Users &amp; groups</a><a class="r" href="04-passwords.html"><small>Next →</small>Password policy</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
