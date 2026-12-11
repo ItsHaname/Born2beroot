@@ -6,7 +6,7 @@
 <a class="back" href="../index.html#bonus">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/></svg></div><div><div class="lbl">Bonus 3</div><h1>fail2ban</h1></div></div>
 <p class="lead">My service of choice: banning IPs that brute-force SSH.</p>
-<div class="layout"><nav class="toc"><b>On this page</b><a href="#why-fail2ban">Why fail2ban</a><a href="#how-it-works">How it works</a><a href="#what-to-keep-in-mind">What to keep in mind</a><a href="#the-three-settings">The three settings</a><a href="#limits-of-fail2ban">Limits of fail2ban</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="why-fail2ban">Why fail2ban</h3>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#why-fail2ban">Why fail2ban</a><a href="#how-it-works">How it works</a><a href="#what-to-keep-in-mind">What to keep in mind</a><a href="#the-three-settings">The three settings</a><a href="#limits-of-fail2ban">Limits of fail2ban</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="why-fail2ban">Why fail2ban</h3>
 <p>The chosen service has to be useful and justified. SSH is the only door into the server and accepts passwords. sudo limits wrong attempts to 3, but <strong>SSH accepts an unlimited number of login attempts</strong>: an attacker can try thousands of passwords. <strong>fail2ban</strong> closes that gap and fits the rest of the project: another layer of defence in depth.</p>
 <h3 id="how-it-works">How it works</h3>
 <ol>
@@ -56,4 +56,54 @@ sudo firewall-cmd --list-rich-rules      # the ban rule while an IP is banned
 sudo fail2ban-client set sshd unbanip &lt;ip&gt;
 </code></pre>
 <p>The demonstration is simple: fail the SSH password several times from the host, watch <code>status sshd</code> list <code>10.0.2.2</code> as banned, see the next connection refused, then unban it.</p></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#why-fail2ban-fr">Pourquoi fail2ban</a><a href="#how-it-works-fr">Comment ça marche</a><a href="#what-to-keep-in-mind-fr">À garder en tête</a><a href="#the-three-settings-fr">Les trois réglages</a><a href="#limits-of-fail2ban-fr">Les limites de fail2ban</a><a href="#checking-it-fr">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="why-fail2ban-fr">Pourquoi fail2ban</h3>
+<p>Le service choisi doit être utile et justifié. SSH est la seule porte d'entrée du serveur et accepte les mots de passe. sudo limite les mauvais essais à 3, mais <strong>SSH accepte un nombre illimité de tentatives de connexion</strong> : un attaquant peut essayer des milliers de mots de passe. <strong>fail2ban</strong> comble ce trou et s'intègre au reste du projet : une couche de plus dans la défense en profondeur.</p>
+<h3 id="how-it-works-fr">Comment ça marche</h3>
+<ol>
+<li>Il <strong>lit les journaux</strong> en continu (pour SSH sur Rocky : le journal de systemd).</li>
+<li>Des <strong>filtres</strong> (expressions régulières) reconnaissent les échecs, comme <code>Failed password for … from 10.0.2.2</code>.</li>
+<li>Il compte les échecs par adresse IP. Si une IP échoue <strong>maxretry</strong> fois en moins de <strong>findtime</strong>, elle est <strong>bannie</strong>.</li>
+<li>Un bannissement est une règle ajoutée à <strong>firewalld</strong> qui rejette cette IP pendant <strong>bantime</strong> ; la règle est retirée automatiquement ensuite.</li>
+</ol>
+<p>Une <strong>jail</strong> associe un filtre, une action et ses réglages pour un service. Seule la jail <code>sshd</code> est activée, pointée sur le port 4242. Les réglages personnalisés vont dans <code>jail.local</code>, jamais dans <code>jail.conf</code>, que les mises à jour peuvent écraser.</p>
+<h3 id="what-to-keep-in-mind-fr">À garder en tête</h3>
+<p>Avec le NAT de VirtualBox, toutes les connexions venant de l'hôte arrivent de la même adresse, <code>10.0.2.2</code>. Trois mauvais mots de passe bloquent donc toute personne qui se connecte depuis l'hôte, jusqu'à ce que le bannissement expire ou que l'IP soit débannie avec <code>fail2ban-client</code>.</p>
+<h3 id="the-three-settings-fr">Les trois réglages</h3>
+<table>
+<thead>
+<tr>
+<th>Réglage</th>
+<th>Signification</th>
+<th>Valeur raisonnable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>maxretry</code></td>
+<td>échecs autorisés avant un bannissement</td>
+<td>3 à 5</td>
+</tr>
+<tr>
+<td><code>findtime</code></td>
+<td>fenêtre de temps pendant laquelle les échecs sont comptés</td>
+<td>10 minutes</td>
+</tr>
+<tr>
+<td><code>bantime</code></td>
+<td>durée pendant laquelle l'IP reste bloquée</td>
+<td>10 minutes à 1 heure</td>
+</tr>
+</tbody>
+</table>
+<p>Ensemble, ils signifient « plus de <code>maxretry</code> échecs en moins de <code>findtime</code> → bloqué pendant <code>bantime</code> ». Une liste <code>ignoreip</code> peut exclure des adresses de confiance, mais mettre <code>10.0.2.2</code> en liste blanche ici désactiverait aussi la protection pour toutes les connexions venant de l'hôte : c'est un compromis, pas une solution.</p>
+<h3 id="limits-of-fail2ban-fr">Les limites de fail2ban</h3>
+<p>fail2ban ralentit les attaquants ; il ne rend pas un mot de passe faible sûr. Un attaquant patient qui utilise beaucoup d'adresses IP reste sous la limite sur chacune. Il ne réagit aussi qu'à ce qu'il lit dans les journaux : si les journaux changent de format, le filtre ne correspond plus. C'est pourquoi il vient <strong>après</strong> les mots de passe forts, le refus de root et un pare-feu fermé, jamais à leur place.</p>
+<h3 id="checking-it-fr">Vérification</h3>
+<pre><code>systemctl is-active fail2ban
+sudo fail2ban-client status              # jails : sshd
+sudo fail2ban-client status sshd         # échecs, IP bannies
+sudo firewall-cmd --list-rich-rules      # la règle de bannissement tant qu'une IP est bannie
+sudo fail2ban-client set sshd unbanip &lt;ip&gt;
+</code></pre>
+<p>La démonstration est simple : rater plusieurs fois le mot de passe SSH depuis l'hôte, voir <code>status sshd</code> afficher <code>10.0.2.2</code> comme bannie, constater que la connexion suivante est refusée, puis la débannir.</p></article></div>
 <section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/b3-fail2ban-1.png" alt="systemctl is-active fail2ban"> --><div class="slot">Screenshot 1<small>images/b3-fail2ban-1.png</small></div><figcaption><code>systemctl is-active fail2ban</code></figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b3-fail2ban-2.png" alt="sudo fail2ban-client status"> --><div class="slot">Screenshot 2<small>images/b3-fail2ban-2.png</small></div><figcaption><code>sudo fail2ban-client status</code> · jails: sshd</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b3-fail2ban-3.png" alt="sudo fail2ban-client status sshd"> --><div class="slot">Screenshot 3<small>images/b3-fail2ban-3.png</small></div><figcaption><code>sudo fail2ban-client status sshd</code> · failures, banned IPs</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b3-fail2ban-4.png" alt="sudo firewall-cmd --list-rich-rules"> --><div class="slot">Screenshot 4<small>images/b3-fail2ban-4.png</small></div><figcaption><code>sudo firewall-cmd --list-rich-rules</code> · the ban rule while an IP is banned</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b3-fail2ban-5.png" alt="sudo fail2ban-client set sshd unbanip &lt;ip&gt;"> --><div class="slot">Screenshot 5<small>images/b3-fail2ban-5.png</small></div><figcaption><code>sudo fail2ban-client set sshd unbanip &lt;ip&gt;</code></figcaption></figure></div></section><div class="pn"><a href="b2-wordpress.html"><small>← Previous</small>WordPress</a><a class="r" href="../index.html"><small>Back →</small>Home</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>

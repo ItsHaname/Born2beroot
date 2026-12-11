@@ -6,7 +6,7 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div><div><div class="lbl">Step 7</div><h1>Monitoring</h1></div></div>
 <p class="lead">A bash script broadcast to every terminal every 10 minutes.</p>
-<div class="layout"><nav class="toc"><b>On this page</b><a href="#the-goal">The goal</a><a href="#bash-building-blocks">Bash building blocks</a><a href="#where-each-value-comes-from">Where each value comes from</a><a href="#wall-and-cron">wall and cron</a><a href="#physical-and-virtual-processors">Physical and virtual processors</a><a href="#memory-disk-and-load-read-correctly">Memory, disk and load, read correctly</a><a href="#how-cron-runs-a-job">How cron runs a job</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="the-goal">The goal</h3>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#the-goal">The goal</a><a href="#bash-building-blocks">Bash building blocks</a><a href="#where-each-value-comes-from">Where each value comes from</a><a href="#wall-and-cron">wall and cron</a><a href="#physical-and-virtual-processors">Physical and virtual processors</a><a href="#memory-disk-and-load-read-correctly">Memory, disk and load, read correctly</a><a href="#how-cron-runs-a-job">How cron runs a job</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="the-goal">The goal</h3>
 <p>An administrator must see at a glance whether the server is healthy. The task is a <strong>Bash</strong> script that displays, every 10 minutes, on every open terminal: architecture and kernel, physical and virtual CPUs, RAM and disk usage, CPU load, last boot, whether LVM is used, active TCP connections, logged-in users, IPv4 and MAC addresses, and the number of sudo commands. It must never print an error.</p>
 <h3 id="bash-building-blocks">Bash building blocks</h3>
 <ul>
@@ -168,4 +168,166 @@ sudo bash &lt;path-to-script&gt;           # runs once: no error line
 journalctl -u crond --since today    # each run is logged
 </code></pre>
 <p>Running the script by hand with <code>bash -x</code> prints every command as it executes, the fastest way to find which line produces an unexpected value.</p></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#the-goal-fr">L'objectif</a><a href="#bash-building-blocks-fr">Les briques de Bash</a><a href="#where-each-value-comes-from-fr">D'où vient chaque valeur</a><a href="#wall-and-cron-fr">wall et cron</a><a href="#physical-and-virtual-processors-fr">Processeurs physiques et virtuels</a><a href="#memory-disk-and-load-read-correctly-fr">Bien lire mémoire, disque et charge</a><a href="#how-cron-runs-a-job-fr">Comment cron lance une tâche</a><a href="#checking-it-fr">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="the-goal-fr">L'objectif</h3>
+<p>Un administrateur doit voir d'un coup d'œil si le serveur va bien. La tâche est un script <strong>Bash</strong> qui affiche, toutes les 10 minutes, sur tous les terminaux ouverts : l'architecture et le noyau, les processeurs physiques et virtuels, l'utilisation de la RAM et du disque, la charge du processeur, le dernier démarrage, si LVM est utilisé, les connexions TCP actives, les utilisateurs connectés, les adresses IPv4 et MAC, et le nombre de commandes sudo. Il ne doit jamais afficher d'erreur.</p>
+<h3 id="bash-building-blocks-fr">Les briques de Bash</h3>
+<ul>
+<li>Le <strong>shebang</strong> <code>#!/bin/bash</code> indique au système quel interpréteur lit le fichier.</li>
+<li><code>$( … )</code> lance une commande et range sa sortie dans une variable.</li>
+<li>Le <strong>pipe</strong> <code>|</code> envoie la sortie d'une commande dans la suivante : de petits outils qui font chacun une seule chose, combinés.</li>
+<li>Outils de texte : <code>grep</code> (garder les lignes qui correspondent), <code>wc</code> (compter), <code>sort -u</code> (dédoublonner), <code>awk</code> (découper une ligne en colonnes et calculer), <code>cut</code>, <code>tr</code>.</li>
+<li><code>2&gt;/dev/null</code> envoie les messages d'erreur (sortie 2) vers un fichier qui jette tout.</li>
+<li><code>chmod +x</code> rend le script exécutable.</li>
+</ul>
+<h3 id="where-each-value-comes-from-fr">D'où vient chaque valeur</h3>
+<p>La plupart des valeurs viennent de <strong><code>/proc</code></strong>, qui n'est pas sur le disque : c'est une fenêtre sur le noyau. Lire <code>/proc/cpuinfo</code> ou <code>/proc/meminfo</code> demande au noyau son état actuel ; des outils comme <code>free</code>, <code>top</code> et <code>uptime</code> ne font que le mettre en forme.</p>
+<table>
+<thead>
+<tr>
+<th>Information</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Architecture, noyau</td>
+<td><code>uname -a</code></td>
+</tr>
+<tr>
+<td>Processeurs physiques</td>
+<td>valeurs uniques de <code>physical id</code> dans <code>/proc/cpuinfo</code> (une par puce/socket)</td>
+</tr>
+<tr>
+<td>Processeurs virtuels</td>
+<td>entrées <code>processor</code> dans <code>/proc/cpuinfo</code>, ou <code>nproc</code> (cœurs × threads)</td>
+</tr>
+<tr>
+<td>RAM</td>
+<td><code>free -m</code> : utilisée / totale</td>
+</tr>
+<tr>
+<td>Disque</td>
+<td><code>df</code> sur les systèmes de fichiers montés, sans les <code>tmpfs</code> qui sont en RAM</td>
+</tr>
+<tr>
+<td>Charge du processeur</td>
+<td><code>top -bn1</code> : 100 − inactivité</td>
+</tr>
+<tr>
+<td>Dernier démarrage</td>
+<td><code>who -b</code></td>
+</tr>
+<tr>
+<td>LVM</td>
+<td><code>lsblk</code> montre des volumes de type <code>lvm</code></td>
+</tr>
+<tr>
+<td>Connexions TCP</td>
+<td><code>ss -ta state established</code> (<code>ss</code> a remplacé netstat)</td>
+</tr>
+<tr>
+<td>Utilisateurs connectés</td>
+<td><code>users</code> ou <code>who</code></td>
+</tr>
+<tr>
+<td>IPv4 / MAC</td>
+<td><code>hostname -I</code> / <code>ip link</code> (<code>link/ether</code>)</td>
+</tr>
+<tr>
+<td>Commandes sudo</td>
+<td>lignes du journal sudo de l'étape 3</td>
+</tr>
+</tbody>
+</table>
+<p>L'<strong>adresse IPv4</strong> identifie la machine d'un réseau à l'autre ; l'<strong>adresse MAC</strong> est l'adresse physique de la carte réseau (6 octets, <code>08:00:27:…</code> est le préfixe de VirtualBox), utilisée sur le réseau local.</p>
+<h3 id="wall-and-cron-fr">wall et cron</h3>
+<p><strong><code>wall</code></strong> (write all) envoie un message à tous les terminaux ouverts : la console de la VM et chaque session SSH.</p>
+<p><strong>cron</strong> est le planificateur de tâches de Linux. Le service <code>crond</code> se réveille chaque minute, lit les tables de tâches (<code>crontab -e</code> pour modifier, <code>crontab -l</code> pour lister) et lance les tâches dont l'heure correspond. Une ligne a cinq champs de temps, puis la commande :</p>
+<table>
+<thead>
+<tr>
+<th>Champ</th>
+<th>Valeurs</th>
+<th>Toutes les 10 minutes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>minute</td>
+<td>0–59</td>
+<td><code>*/10</code></td>
+</tr>
+<tr>
+<td>heure</td>
+<td>0–23</td>
+<td><code>*</code></td>
+</tr>
+<tr>
+<td>jour du mois</td>
+<td>1–31</td>
+<td><code>*</code></td>
+</tr>
+<tr>
+<td>mois</td>
+<td>1–12</td>
+<td><code>*</code></td>
+</tr>
+<tr>
+<td>jour de la semaine</td>
+<td>0–7</td>
+<td><code>*</code></td>
+</tr>
+</tbody>
+</table>
+<p>La tâche tourne dans la crontab de <strong>root</strong> (le journal sudo n'est lisible que par root) avec un <strong>chemin absolu</strong>, car le <code>PATH</code> de cron est minimal. <code>*/10</code> suit l'horloge (xx:00, xx:10…), pas l'heure de démarrage. Pour arrêter l'affichage sans toucher au script : commenter la ligne cron, ou arrêter le service <code>crond</code>.</p>
+<h3 id="physical-and-virtual-processors-fr">Processeurs physiques et virtuels</h3>
+<p>Les deux lignes sur le processeur sont souvent confondues :</p>
+<table>
+<thead>
+<tr>
+<th>Terme</th>
+<th>Signification</th>
+<th>Où le lire</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Processeur physique</strong> (socket)</td>
+<td>une vraie puce branchée sur la carte mère</td>
+<td>valeurs distinctes de <code>physical id</code></td>
+</tr>
+<tr>
+<td><strong>Cœur</strong></td>
+<td>une unité de calcul indépendante dans la puce</td>
+<td><code>cpu cores</code></td>
+</tr>
+<tr>
+<td><strong>Thread</strong> (hyper-threading)</td>
+<td>un cœur qui exécute deux flux d'instructions</td>
+<td><code>siblings</code></td>
+</tr>
+<tr>
+<td><strong>vCPU</strong></td>
+<td>ce sur quoi le système peut répartir le travail : sockets × cœurs × threads</td>
+<td>nombre de lignes <code>processor</code></td>
+</tr>
+</tbody>
+</table>
+<p>Dans VirtualBox, chaque vCPU donné à la VM apparaît comme un processeur ; <code>lscpu</code> résume tout dans un seul tableau.</p>
+<h3 id="memory-disk-and-load-read-correctly-fr">Bien lire mémoire, disque et charge</h3>
+<ul>
+<li><strong>RAM</strong> : <code>free</code> affiche <code>total</code>, <code>used</code>, <code>free</code> et <code>available</code>. Linux utilise la mémoire inoccupée comme <strong>cache</strong> du disque, donc « free » paraît faible même sur une machine calme ; <code>available</code> est le chiffre honnête.</li>
+<li><strong>Disque</strong> : <code>df</code> donne chaque système de fichiers monté. Leur somme donne l'utilisation totale ; il faut exclure <code>tmpfs</code> et <code>devtmpfs</code>, qui sont en RAM, sinon ils gonflent les chiffres.</li>
+<li><strong>Charge du processeur</strong> : <code>top</code> donne la part du temps où le processeur était inactif (<code>id</code>) ; l'utilisation vaut <code>100 − inactivité</code>. La <strong>charge moyenne</strong> (load average) affichée par <code>uptime</code> est autre chose : le nombre moyen de processus qui attendent le processeur sur 1, 5 et 15 minutes.</li>
+</ul>
+<h3 id="how-cron-runs-a-job-fr">Comment cron lance une tâche</h3>
+<p>À la minute prévue, <code>crond</code> lance la commande dans un environnement très dépouillé : un <code>PATH</code> court, pas de terminal, le dossier personnel de l'utilisateur comme dossier de travail. Sa sortie est envoyée par mail à l'utilisateur ou jetée. C'est pourquoi le script utilise des chemins complets ou un <code>PATH</code> défini, ne compte jamais sur des réglages interactifs, et envoie son résultat via <code>wall</code> au lieu de l'afficher sur un écran qui n'existe pas.</p>
+<p>Les timers de <code>systemd</code> sont l'alternative moderne à cron (ils journalisent dans le journal et peuvent rattraper les exécutions manquées), mais le sujet demande cron, et <code>crond</code> est installé et activé par défaut sur Rocky.</p>
+<h3 id="checking-it-fr">Vérification</h3>
+<pre><code>sudo crontab -l                      # la ligne */10, chemin absolu
+systemctl is-active crond            # active
+sudo bash &lt;chemin-du-script&gt;         # s'exécute une fois : aucune ligne d'erreur
+journalctl -u crond --since today    # chaque exécution est journalisée
+</code></pre>
+<p>Lancer le script à la main avec <code>bash -x</code> affiche chaque commande au moment où elle s'exécute : le moyen le plus rapide de trouver quelle ligne produit une valeur inattendue.</p></article></div>
 <section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/07-monitoring-1.png" alt="sudo crontab -l"> --><div class="slot">Screenshot 1<small>images/07-monitoring-1.png</small></div><figcaption><code>sudo crontab -l</code> · the */10 line, absolute path</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/07-monitoring-2.png" alt="systemctl is-active crond"> --><div class="slot">Screenshot 2<small>images/07-monitoring-2.png</small></div><figcaption><code>systemctl is-active crond</code> · active</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/07-monitoring-3.png" alt="sudo bash &lt;path-to-script&gt;"> --><div class="slot">Screenshot 3<small>images/07-monitoring-3.png</small></div><figcaption><code>sudo bash &lt;path-to-script&gt;</code> · runs once: no error line</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/07-monitoring-4.png" alt="journalctl -u crond --since today"> --><div class="slot">Screenshot 4<small>images/07-monitoring-4.png</small></div><figcaption><code>journalctl -u crond --since today</code> · each run is logged</figcaption></figure></div></section><div class="pn"><a href="06-firewall.html"><small>← Previous</small>Firewall</a><a class="r" href="08-submission.html"><small>Next →</small>Submission</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>

@@ -6,7 +6,7 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg></div><div><div class="lbl">Step 8</div><h1>Submission</h1></div></div>
 <p class="lead">SHA-1 signature of the virtual disk, README and defense.</p>
-<div class="layout"><nav class="toc"><b>On this page</b><a href="#what-is-handed-in">What is handed in</a><a href="#hash-functions">Hash functions</a><a href="#why-the-signature-changes">Why the signature changes</a><a href="#snapshots-and-clones">Snapshots and clones</a><a href="#the-readme">The README</a><a href="#computing-the-fingerprint">Computing the fingerprint</a><a href="#the-git-repository">The Git repository</a><a href="#before-handing-in">Before handing in</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-is-handed-in">What is handed in</h3>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#what-is-handed-in">What is handed in</a><a href="#hash-functions">Hash functions</a><a href="#why-the-signature-changes">Why the signature changes</a><a href="#snapshots-and-clones">Snapshots and clones</a><a href="#the-readme">The README</a><a href="#computing-the-fingerprint">Computing the fingerprint</a><a href="#the-git-repository">The Git repository</a><a href="#before-handing-in">Before handing in</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-is-handed-in">What is handed in</h3>
 <p>The virtual machine itself (several GB) is not submitted. The Git repository only contains a <strong><code>signature.txt</code></strong> file with the <strong>SHA-1 hash</strong> of the <code>.vdi</code> disk, and a <strong>README.md</strong>. On defense day, the evaluator computes the hash of my <code>.vdi</code> and compares: if they differ, the machine changed since submission.</p>
 <h3 id="hash-functions">Hash functions</h3>
 <p>A hash function turns data of any size (here 20 GB) into a fixed-size <strong>fingerprint</strong>: SHA-1 produces 160 bits, written as 40 hexadecimal characters.</p>
@@ -68,4 +68,66 @@ cat signature.txt
 git log --oneline -1      # the submitted commit
 </code></pre>
 <p>If the two fingerprints match, the machine evaluated is byte for byte the machine handed in.</p></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#what-is-handed-in-fr">Ce qui est rendu</a><a href="#hash-functions-fr">Les fonctions de hachage</a><a href="#why-the-signature-changes-fr">Pourquoi la signature change</a><a href="#snapshots-and-clones-fr">Snapshots et clones</a><a href="#the-readme-fr">Le README</a><a href="#computing-the-fingerprint-fr">Calculer l'empreinte</a><a href="#the-git-repository-fr">Le dépôt Git</a><a href="#before-handing-in-fr">Avant de rendre</a><a href="#checking-it-fr">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="what-is-handed-in-fr">Ce qui est rendu</h3>
+<p>La machine virtuelle elle-même (plusieurs Go) n'est pas rendue. Le dépôt Git ne contient qu'un fichier <strong><code>signature.txt</code></strong> avec le <strong>hachage SHA-1</strong> du disque <code>.vdi</code>, et un <strong>README.md</strong>. Le jour de la soutenance, l'évaluateur calcule le hachage de mon <code>.vdi</code> et compare : s'ils diffèrent, la machine a changé depuis le rendu.</p>
+<h3 id="hash-functions-fr">Les fonctions de hachage</h3>
+<p>Une fonction de hachage transforme des données de n'importe quelle taille (ici 20 Go) en une <strong>empreinte</strong> de taille fixe : SHA-1 produit 160 bits, écrits sous forme de 40 caractères hexadécimaux.</p>
+<ul>
+<li><strong>Déterministe</strong> : le même fichier donne toujours la même empreinte.</li>
+<li><strong>Effet avalanche</strong> : changer un seul bit change toute l'empreinte.</li>
+<li><strong>À sens unique</strong> : on ne peut pas reconstruire le fichier à partir de l'empreinte.</li>
+<li><strong>Résistante aux collisions</strong> : il est très difficile de trouver deux fichiers avec la même empreinte.</li>
+</ul>
+<p>C'est pourquoi une empreinte prouve l'<strong>intégrité</strong> : même empreinte, même fichier jusqu'au dernier octet. SHA-1 est considéré comme cassé pour la sécurité depuis 2017 (la collision « SHAttered » de Google) et on préfère aujourd'hui SHA-256, mais il suffit encore pour détecter un changement accidentel. À proprement parler, cette « signature » est une somme de contrôle : une vraie signature numérique utilise une clé privée.</p>
+<h3 id="why-the-signature-changes-fr">Pourquoi la signature change</h3>
+<p>Démarrer la VM, même juste pour se connecter, écrit sur le disque : journaux, heure du dernier démarrage, tâche de monitoring, journal du système de fichiers. Le <code>.vdi</code> change, donc son hachage change. Une fois la signature calculée, il ne faut plus jamais redémarrer la VM d'origine.</p>
+<h3 id="snapshots-and-clones-fr">Snapshots et clones</h3>
+<ul>
+<li>Un <strong>snapshot</strong> fige la VM : VirtualBox arrête d'écrire dans le <code>.vdi</code> d'origine et envoie les nouvelles écritures dans un fichier de différences séparé. Supprimer un snapshot refusionne ces écritures, ce qui change le hachage.</li>
+<li>Un <strong>clone</strong> est une copie complète de la VM. S'entraîner sur un clone est le moyen le plus simple de garder l'original intact.</li>
+</ul>
+<p>L'ordre sûr : tout terminer et tout vérifier → éteindre proprement → cloner pour s'entraîner → hacher le <code>.vdi</code> <strong>d'origine</strong> → commiter <code>signature.txt</code> → ne jamais démarrer l'original avant la soutenance.</p>
+<h3 id="the-readme-fr">Le README</h3>
+<p>Le sujet exige un README qui permet à n'importe qui de comprendre rapidement le projet : une première ligne en italique qui crédite l'auteur, une <strong>Description</strong>, des <strong>Instructions</strong>, des <strong>Ressources</strong> (y compris la façon dont l'IA a été utilisée), et une description du projet qui explique le choix du système d'exploitation, les choix de conception (partitionnement, politiques de sécurité, gestion des utilisateurs, services) et quatre comparaisons : Debian vs Rocky, AppArmor vs SELinux, UFW vs firewalld, VirtualBox vs UTM.</p>
+<h3 id="computing-the-fingerprint-fr">Calculer l'empreinte</h3>
+<p>La commande dépend du système hôte, mais le résultat est le même, 40 caractères :</p>
+<table>
+<thead>
+<tr>
+<th>Hôte</th>
+<th>Commande</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux</td>
+<td><code>sha1sum &lt;disque&gt;.vdi</code></td>
+</tr>
+<tr>
+<td>macOS</td>
+<td><code>shasum &lt;disque&gt;.vdi</code></td>
+</tr>
+<tr>
+<td>Windows</td>
+<td><code>certUtil -hashfile &lt;disque&gt;.vdi sha1</code></td>
+</tr>
+</tbody>
+</table>
+<p>Lire 20 Go prend un moment : tout le fichier est lu une fois, bloc par bloc. La VM doit être <strong>éteinte</strong> (pas en pause ni sauvegardée) pendant le calcul, sinon VirtualBox peut encore écrire sur le disque.</p>
+<h3 id="the-git-repository-fr">Le dépôt Git</h3>
+<p>Le dépôt fourni pour le projet ne contient que ce que le sujet demande : <code>signature.txt</code> à la racine (le hachage seul, sans nom de fichier) et le README. Les gros fichiers comme le <code>.vdi</code> ne vont jamais dans Git : il est fait pour l'historique de texte, pas pour des binaires de plusieurs gigaoctets, et les dépôts de l'école les refusent.</p>
+<h3 id="before-handing-in-fr">Avant de rendre</h3>
+<ul>
+<li>Chaque point obligatoire vérifié une dernière fois sur la VM d'origine.</li>
+<li>La VM éteinte proprement avec <code>sudo poweroff</code>.</li>
+<li>Aucun snapshot restant sur l'original (ou le hachage pris sur le bon fichier).</li>
+<li>Un clone fait pour s'entraîner, et seul le clone démarré ensuite.</li>
+<li><code>signature.txt</code> et le README commités et poussés.</li>
+</ul>
+<h3 id="checking-it-fr">Vérification</h3>
+<pre><code>sha1sum &lt;disque&gt;.vdi      # comparer avec signature.txt, caractère par caractère
+cat signature.txt
+git log --oneline -1      # le commit rendu
+</code></pre>
+<p>Si les deux empreintes correspondent, la machine évaluée est, octet pour octet, la machine rendue.</p></article></div>
 <section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/08-submission-1.png" alt="sha1sum &lt;disk&gt;.vdi"> --><div class="slot">Screenshot 1<small>images/08-submission-1.png</small></div><figcaption><code>sha1sum &lt;disk&gt;.vdi</code> · compare with signature.txt, character by character</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/08-submission-2.png" alt="cat signature.txt"> --><div class="slot">Screenshot 2<small>images/08-submission-2.png</small></div><figcaption><code>cat signature.txt</code></figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/08-submission-3.png" alt="git log --oneline -1"> --><div class="slot">Screenshot 3<small>images/08-submission-3.png</small></div><figcaption><code>git log --oneline -1</code> · the submitted commit</figcaption></figure></div></section><div class="pn"><a href="07-monitoring.html"><small>← Previous</small>Monitoring</a><a class="r" href="b1-partitions.html"><small>Next →</small>Partitions</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>

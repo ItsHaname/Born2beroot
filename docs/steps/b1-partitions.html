@@ -6,7 +6,7 @@
 <a class="back" href="../index.html#bonus">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg></div><div><div class="lbl">Bonus 1</div><h1>Partitions</h1></div></div>
 <p class="lead">Detailed LVM layout with /srv, /var/log and sized volumes.</p>
-<div class="layout"><nav class="toc"><b>On this page</b><a href="#why-more-partitions">Why more partitions</a><a href="#layout-on-a-20-gb-disk">Layout on a 20 GB disk</a><a href="#one-encryption-layer">One encryption layer</a><a href="#mount-options">Mount options</a><a href="#growing-a-volume-later">Growing a volume later</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="why-more-partitions">Why more partitions</h3>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#why-more-partitions">Why more partitions</a><a href="#layout-on-a-20-gb-disk">Layout on a 20 GB disk</a><a href="#one-encryption-layer">One encryption layer</a><a href="#mount-options">Mount options</a><a href="#growing-a-volume-later">Growing a volume later</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="why-more-partitions">Why more partitions</h3>
 <p>The bonus asks for a more detailed layout, with sizes I choose and justify. Splitting the system into more volumes brings:</p>
 <ul>
 <li><strong>Isolation</strong>: logs that explode fill <code>/var/log</code>, not <code>/</code>; the system keeps running.</li>
@@ -112,4 +112,110 @@ findmnt --real             # where each volume is mounted, with its options
 cat /etc/fstab             # what is mounted at boot
 </code></pre>
 <p>The <code>lsblk</code> output must match the subject's example: same volume names, same nesting, sizes of my own choice.</p></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#why-more-partitions-fr">Pourquoi plus de partitions</a><a href="#layout-on-a-20-gb-disk-fr">Découpage d'un disque de 20 Go</a><a href="#one-encryption-layer-fr">Une seule couche de chiffrement</a><a href="#mount-options-fr">Options de montage</a><a href="#growing-a-volume-later-fr">Agrandir un volume plus tard</a><a href="#checking-it-fr">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="why-more-partitions-fr">Pourquoi plus de partitions</h3>
+<p>Le bonus demande un découpage plus détaillé, avec des tailles que je choisis et justifie. Répartir le système sur plus de volumes apporte :</p>
+<ul>
+<li><strong>L'isolation</strong> : des journaux qui explosent remplissent <code>/var/log</code>, pas <code>/</code> ; le système continue de tourner.</li>
+<li><strong>Des options de montage selon l'usage</strong> : <code>noexec,nosuid,nodev</code> sur <code>/tmp</code> ou <code>/home</code>, pour que rien ne puisse y être exécuté.</li>
+<li><strong>La maintenance</strong> : <code>/home</code> ou <code>/srv</code> peuvent être sauvegardés à part, et <code>/</code> peut être réinstallé sans perdre de données.</li>
+</ul>
+<h3 id="layout-on-a-20-gb-disk-fr">Découpage d'un disque de 20 Go</h3>
+<table>
+<thead>
+<tr>
+<th>Volume</th>
+<th>Taille</th>
+<th>Pourquoi cette taille</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/boot</code> (non chiffré)</td>
+<td>1 Go</td>
+<td>2 à 3 noyaux + initramfs (~150 Mo chacun) ; le défaut de Rocky</td>
+</tr>
+<tr>
+<td><code>/</code></td>
+<td>6 Go</td>
+<td>système minimal ~2 Go + pile web, avec de la place pour les mises à jour</td>
+</tr>
+<tr>
+<td><code>swap</code></td>
+<td>1,5 Go</td>
+<td>environ la RAM de la VM ; mémoire de secours</td>
+</tr>
+<tr>
+<td><code>/home</code></td>
+<td>3 Go</td>
+<td>fichiers des utilisateurs, légers sur un serveur</td>
+</tr>
+<tr>
+<td><code>/var</code></td>
+<td>3 Go</td>
+<td>cache des paquets et <strong>base de données MariaDB</strong> (<code>/var/lib/mysql</code>)</td>
+</tr>
+<tr>
+<td><code>/srv</code></td>
+<td>1,5 Go</td>
+<td>données servies par la machine, par ex. le site web</td>
+</tr>
+<tr>
+<td><code>/tmp</code></td>
+<td>1,5 Go</td>
+<td>fichiers temporaires, isolés de <code>/</code></td>
+</tr>
+<tr>
+<td><code>/var/log</code></td>
+<td>le reste (~2,5 Go)</td>
+<td>journaux du système, E/S de sudo, audit SELinux, web et fail2ban</td>
+</tr>
+</tbody>
+</table>
+<p>XFS peut grandir mais jamais rétrécir, donc les tailles commencent modestes ; n'importe quel volume peut être agrandi plus tard avec <code>lvextend -r</code> s'il reste de la place dans la réserve.</p>
+<h3 id="one-encryption-layer-fr">Une seule couche de chiffrement</h3>
+<p>Le chiffrement est activé <strong>une seule fois</strong>, sur la partition sous LVM. Recocher « chiffrer » sur un volume logique le chiffre une seconde fois à l'intérieur de la première couche : deux fois plus de phrases de passe, du travail en plus pour le processeur et aucune sécurité en plus.</p>
+<h3 id="mount-options-fr">Options de montage</h3>
+<p>Chaque ligne de <code>/etc/fstab</code> peut porter des options qui limitent ce que le volume autorise :</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Effet</th>
+<th>Utile sur</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>noexec</code></td>
+<td>aucun programme ne peut être exécuté depuis le volume</td>
+<td><code>/tmp</code>, <code>/var/tmp</code></td>
+</tr>
+<tr>
+<td><code>nosuid</code></td>
+<td>le bit setuid (comme celui de sudo) est ignoré</td>
+<td><code>/tmp</code>, <code>/home</code></td>
+</tr>
+<tr>
+<td><code>nodev</code></td>
+<td>les fichiers de périphériques sont ignorés</td>
+<td>tout sauf <code>/</code> et <code>/dev</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>/tmp</code> est modifiable par tout le monde, c'est donc l'endroit préféré d'un attaquant pour déposer un programme ; <code>noexec</code> empêche ce programme de s'y exécuter. Ces options sont un raffinement, pas une exigence du sujet.</p>
+<h3 id="growing-a-volume-later-fr">Agrandir un volume plus tard</h3>
+<p>Si <code>/var/log</code> se remplit, LVM me permet de l'agrandir sans réinstaller, tant que le groupe de volumes a encore des extents libres :</p>
+<ol>
+<li><code>vgs</code> montre l'espace libre restant dans LVMGroup.</li>
+<li><code>lvextend -r -L +1G /dev/LVMGroup/var-log</code> agrandit le volume <strong>et</strong> son système de fichiers XFS en une seule étape (<code>-r</code> = resize).</li>
+<li><code>df -h /var/log</code> montre la nouvelle taille, avec le volume toujours monté.</li>
+</ol>
+<p>Laisser un peu d'espace libre dans le groupe est donc un choix délibéré : c'est une réserve pour le volume qui finira par en avoir besoin.</p>
+<h3 id="checking-it-fr">Vérification</h3>
+<pre><code>lsblk                      # l'arbre : sda → sda3 → luks → LVMGroup-*
+sudo vgs ; sudo lvs        # la réserve et les volumes avec leurs tailles
+findmnt --real             # où chaque volume est monté, avec ses options
+cat /etc/fstab             # ce qui est monté au démarrage
+</code></pre>
+<p>La sortie de <code>lsblk</code> doit correspondre à l'exemple du sujet : mêmes noms de volumes, même imbrication, tailles de mon choix.</p></article></div>
 <section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/b1-partitions-1.png" alt="lsblk"> --><div class="slot">Screenshot 1<small>images/b1-partitions-1.png</small></div><figcaption><code>lsblk</code> · the tree: sda → sda3 → luks → LVMGroup-*</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b1-partitions-2.png" alt="sudo vgs ; sudo lvs"> --><div class="slot">Screenshot 2<small>images/b1-partitions-2.png</small></div><figcaption><code>sudo vgs ; sudo lvs</code> · pool and volumes with their sizes</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b1-partitions-3.png" alt="findmnt --real"> --><div class="slot">Screenshot 3<small>images/b1-partitions-3.png</small></div><figcaption><code>findmnt --real</code> · where each volume is mounted, with its options</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b1-partitions-4.png" alt="cat /etc/fstab"> --><div class="slot">Screenshot 4<small>images/b1-partitions-4.png</small></div><figcaption><code>cat /etc/fstab</code> · what is mounted at boot</figcaption></figure></div></section><div class="pn"><a href="08-submission.html"><small>← Previous</small>Submission</a><a class="r" href="b2-wordpress.html"><small>Next →</small>WordPress</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>

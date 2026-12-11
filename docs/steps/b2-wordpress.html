@@ -6,7 +6,7 @@
 <a class="back" href="../index.html#bonus">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div><div><div class="lbl">Bonus 2</div><h1>WordPress</h1></div></div>
 <p class="lead">A WordPress site on lighttpd, PHP-FPM and MariaDB.</p>
-<div class="layout"><nav class="toc"><b>On this page</b><a href="#how-a-dynamic-website-works">How a dynamic website works</a><a href="#the-path-of-a-request">The path of a request</a><a href="#cgi-fastcgi-and-php-fpm">CGI, FastCGI and PHP-FPM</a><a href="#why-lighttpd-and-mariadb">Why lighttpd and MariaDB</a><a href="#selinux-and-the-web">SELinux and the web</a><a href="#services-and-ports">Services and ports</a><a href="#securing-the-database">Securing the database</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="how-a-dynamic-website-works">How a dynamic website works</h3>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#how-a-dynamic-website-works">How a dynamic website works</a><a href="#the-path-of-a-request">The path of a request</a><a href="#cgi-fastcgi-and-php-fpm">CGI, FastCGI and PHP-FPM</a><a href="#why-lighttpd-and-mariadb">Why lighttpd and MariaDB</a><a href="#selinux-and-the-web">SELinux and the web</a><a href="#services-and-ports">Services and ports</a><a href="#securing-the-database">Securing the database</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="how-a-dynamic-website-works">How a dynamic website works</h3>
 <p>When a browser opens a page, it sends an <strong>HTTP request</strong> (<code>GET /index.php</code>) and receives a <strong>response</strong>: a status code (<code>200 OK</code>, <code>404 Not Found</code>, <code>500 Internal Server Error</code>) and content. HTTP runs over TCP, port <strong>80</strong> (443 for HTTPS, encrypted with TLS).</p>
 <table>
 <thead>
@@ -93,4 +93,91 @@ ls -Z /var/www                          # SELinux labels on the site
 curl -I http://localhost                # HTTP/1.1 200 OK
 </code></pre>
 <p>From the host, <code>http://localhost:8080</code> then shows the WordPress site served by the VM.</p></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#how-a-dynamic-website-works-fr">Comment marche un site dynamique</a><a href="#the-path-of-a-request-fr">Le trajet d'une requête</a><a href="#cgi-fastcgi-and-php-fpm-fr">CGI, FastCGI et PHP-FPM</a><a href="#why-lighttpd-and-mariadb-fr">Pourquoi lighttpd et MariaDB</a><a href="#selinux-and-the-web-fr">SELinux et le web</a><a href="#services-and-ports-fr">Services et ports</a><a href="#securing-the-database-fr">Sécuriser la base de données</a><a href="#checking-it-fr">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="how-a-dynamic-website-works-fr">Comment marche un site dynamique</h3>
+<p>Quand un navigateur ouvre une page, il envoie une <strong>requête HTTP</strong> (<code>GET /index.php</code>) et reçoit une <strong>réponse</strong> : un code d'état (<code>200 OK</code>, <code>404 Not Found</code>, <code>500 Internal Server Error</code>) et un contenu. HTTP passe par TCP, sur le port <strong>80</strong> (443 pour HTTPS, chiffré avec TLS).</p>
+<table>
+<thead>
+<tr>
+<th>Pièce</th>
+<th>Rôle</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>lighttpd</strong></td>
+<td>serveur web : reçoit les requêtes HTTP, sert directement les fichiers statiques (images, CSS)</td>
+</tr>
+<tr>
+<td><strong>PHP-FPM</strong></td>
+<td>exécute le code PHP et produit la page HTML</td>
+</tr>
+<tr>
+<td><strong>MariaDB</strong></td>
+<td>base de données SQL : articles, utilisateurs, réglages</td>
+</tr>
+<tr>
+<td><strong>WordPress</strong></td>
+<td>l'application (CMS), écrite en PHP</td>
+</tr>
+</tbody>
+</table>
+<p>Ensemble, ils forment une pile <strong>LLMP</strong> (Linux, lighttpd, MariaDB, PHP), cousine de la classique LAMP (Apache).</p>
+<h3 id="the-path-of-a-request-fr">Le trajet d'une requête</h3>
+<ol>
+<li>Le navigateur interroge l'hôte sur le port 8080 ; VirtualBox la redirige vers le port 80 de la VM ; firewalld laisse passer le HTTP.</li>
+<li>lighttpd voit un fichier <code>.php</code>. Il ne sait pas l'exécuter, alors il le passe à PHP-FPM via <strong>FastCGI</strong>.</li>
+<li>PHP-FPM exécute WordPress, qui interroge MariaDB en <strong>SQL</strong>.</li>
+<li>MariaDB renvoie les données, PHP construit le HTML, lighttpd le renvoie.</li>
+</ol>
+<h3 id="cgi-fastcgi-and-php-fpm-fr">CGI, FastCGI et PHP-FPM</h3>
+<p><strong>CGI</strong> lance un nouveau programme PHP à chaque requête, puis le tue : simple mais lent. <strong>FastCGI</strong> garde des processus PHP en vie et les réutilise. <strong>PHP-FPM</strong> (FastCGI Process Manager) gère cette réserve de processus et écoute sur un <strong>socket</strong>. Garder les pièces séparées veut aussi dire que si PHP plante, le serveur web continue de tourner, et que chaque partie tourne avec son propre utilisateur et ses propres droits.</p>
+<h3 id="why-lighttpd-and-mariadb-fr">Pourquoi lighttpd et MariaDB</h3>
+<p><strong>lighttpd</strong> est un serveur léger : un seul processus, très peu de mémoire, conçu pour beaucoup de connexions simultanées ; idéal pour une petite VM. Sur Rocky, il vient d'<strong>EPEL</strong> (Extra Packages for Enterprise Linux). <strong>MariaDB</strong> est un fork libre de MySQL, créé par les fondateurs de MySQL après son rachat par Oracle. Une base de données <strong>relationnelle</strong> range les données dans des <strong>tables</strong> liées entre elles et interrogées en <strong>SQL</strong>. WordPress a sa propre base et son propre utilisateur de base de données, avec des droits <strong>uniquement</strong> sur cette base et seulement depuis la machine elle-même ; le port de la base n'est jamais ouvert dans le pare-feu.</p>
+<h3 id="selinux-and-the-web-fr">SELinux et le web</h3>
+<p>lighttpd tourne dans le domaine SELinux <code>httpd_t</code>. Il peut <strong>lire</strong> les fichiers étiquetés <code>httpd_sys_content_t</code>, mais pas y écrire. WordPress a besoin d'écrire dans <code>wp-content</code> (fichiers envoyés, extensions) ; ce dossier a donc besoin de l'étiquette <code>httpd_sys_rw_content_t</code>, et certains <strong>booléens</strong> SELinux (des interrupteurs on/off de la politique) autorisent l'accès réseau. Sans cela, le site renvoie des erreurs alors que les permissions Unix semblent correctes. SELinux reste en mode Enforcing.</p>
+<h3 id="services-and-ports-fr">Services et ports</h3>
+<p>Chaque pièce tourne comme un service <strong>systemd</strong>, activé au démarrage, et écoute à un endroit différent :</p>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>Écoute sur</th>
+<th>Joignable de l'extérieur ?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lighttpd</code></td>
+<td>TCP 80</td>
+<td>oui, via firewalld et la redirection 8080</td>
+</tr>
+<tr>
+<td><code>php-fpm</code></td>
+<td>un fichier socket Unix sous <code>/run/php-fpm/</code></td>
+<td>non : seuls les programmes locaux peuvent utiliser un fichier socket</td>
+</tr>
+<tr>
+<td><code>mariadb</code></td>
+<td>TCP 3306 (local)</td>
+<td>non : le port n'est pas ouvert dans le pare-feu</td>
+</tr>
+</tbody>
+</table>
+<p>Un <strong>socket Unix</strong> est un canal de communication qui existe sous forme de fichier. Il ne touche jamais le réseau : il est donc plus rapide que TCP et injoignable à distance.</p>
+<h3 id="securing-the-database-fr">Sécuriser la base de données</h3>
+<p>Un MariaDB tout neuf arrive avec des comptes de test et des réglages pensés pour la facilité. <code>mariadb-secure-installation</code> supprime les utilisateurs anonymes, la base de test et l'accès root à distance. Ensuite, WordPress reçoit :</p>
+<ul>
+<li>une <strong>base de données</strong> à lui,</li>
+<li>un <strong>utilisateur</strong> autorisé seulement depuis <code>localhost</code>,</li>
+<li>des droits uniquement sur cette base.</li>
+</ul>
+<p>Si WordPress est un jour compromis, l'attaquant n'atteint que ses propres tables, pas le reste du serveur. WordPress garde ces identifiants dans <code>wp-config.php</code>, qui ne doit pas être lisible par les autres utilisateurs.</p>
+<h3 id="checking-it-fr">Vérification</h3>
+<pre><code>systemctl is-active lighttpd php-fpm mariadb
+sudo ss -tlnp | grep -E ':80|:3306'     # 80 ouvert, 3306 en local seulement
+sudo firewall-cmd --list-ports          # 4242/tcp 80/tcp
+ls -Z /var/www                          # étiquettes SELinux du site
+curl -I http://localhost                # HTTP/1.1 200 OK
+</code></pre>
+<p>Depuis l'hôte, <code>http://localhost:8080</code> affiche alors le site WordPress servi par la VM.</p></article></div>
 <section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-1.png" alt="systemctl is-active lighttpd php-fpm mariadb"> --><div class="slot">Screenshot 1<small>images/b2-wordpress-1.png</small></div><figcaption><code>systemctl is-active lighttpd php-fpm mariadb</code></figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-2.png" alt="sudo ss -tlnp | grep -E &#x27;:80|:3306&#x27;"> --><div class="slot">Screenshot 2<small>images/b2-wordpress-2.png</small></div><figcaption><code>sudo ss -tlnp | grep -E &#x27;:80|:3306&#x27;</code> · 80 open, 3306 local only</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-3.png" alt="sudo firewall-cmd --list-ports"> --><div class="slot">Screenshot 3<small>images/b2-wordpress-3.png</small></div><figcaption><code>sudo firewall-cmd --list-ports</code> · 4242/tcp 80/tcp</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-4.png" alt="ls -Z /var/www"> --><div class="slot">Screenshot 4<small>images/b2-wordpress-4.png</small></div><figcaption><code>ls -Z /var/www</code> · SELinux labels on the site</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-5.png" alt="curl -I http://localhost"> --><div class="slot">Screenshot 5<small>images/b2-wordpress-5.png</small></div><figcaption><code>curl -I http://localhost</code> · HTTP/1.1 200 OK</figcaption></figure></div></section><div class="pn"><a href="b1-partitions.html"><small>← Previous</small>Partitions</a><a class="r" href="b3-fail2ban.html"><small>Next →</small>fail2ban</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>

@@ -6,7 +6,7 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg></div><div><div class="lbl">Step 1</div><h1>VM &amp; installation</h1></div></div>
 <p class="lead">Rocky Linux in VirtualBox, LUKS encryption and LVM partitions.</p>
-<div class="layout"><nav class="toc"><b>On this page</b><a href="#virtualization">Virtualization</a><a href="#resources-given-to-the-vm">Resources given to the VM</a><a href="#linux-red-hat-and-rocky">Linux, Red Hat and Rocky</a><a href="#how-the-machine-boots">How the machine boots</a><a href="#partitions-one-by-one">Partitions, one by one</a><a href="#luks-encryption">LUKS encryption</a><a href="#lvm">LVM</a><a href="#file-systems">File systems</a><a href="#installer-choices">Installer choices</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="virtualization">Virtualization</h3>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#virtualization">Virtualization</a><a href="#resources-given-to-the-vm">Resources given to the VM</a><a href="#linux-red-hat-and-rocky">Linux, Red Hat and Rocky</a><a href="#how-the-machine-boots">How the machine boots</a><a href="#partitions-one-by-one">Partitions, one by one</a><a href="#luks-encryption">LUKS encryption</a><a href="#lvm">LVM</a><a href="#file-systems">File systems</a><a href="#installer-choices">Installer choices</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="virtualization">Virtualization</h3>
 <p>A virtual machine is a computer running <strong>inside</strong> another computer.</p>
 <ul>
 <li>The <strong>host</strong> is my Linux PC. It owns the real hardware: CPU, RAM, disk, network card.</li>
@@ -181,5 +181,181 @@
 <li><strong>KDump disabled</strong>: it reserves RAM for a second kernel that saves memory after a crash. Useful in production, not needed here.</li>
 <li><strong>Hostname</strong>: login + 42.</li>
 <li><strong>root password and a regular user</strong>: root has no limits; daily work is done as a normal user who uses <code>sudo</code> when needed.</li>
+</ul></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#virtualization-fr">Virtualisation</a><a href="#resources-given-to-the-vm-fr">Ressources données à la VM</a><a href="#linux-red-hat-and-rocky-fr">Linux, Red Hat et Rocky</a><a href="#how-the-machine-boots-fr">Comment la machine démarre</a><a href="#partitions-one-by-one-fr">Les partitions, une par une</a><a href="#luks-encryption-fr">Chiffrement LUKS</a><a href="#lvm-fr">LVM</a><a href="#file-systems-fr">Systèmes de fichiers</a><a href="#installer-choices-fr">Choix dans l'installateur</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="virtualization-fr">Virtualisation</h3>
+<p>Une machine virtuelle est un ordinateur qui tourne <strong>à l'intérieur</strong> d'un autre ordinateur.</p>
+<ul>
+<li>L'<strong>hôte</strong> est mon PC sous Linux. Il possède le vrai matériel : processeur, RAM, disque, carte réseau.</li>
+<li><strong>VirtualBox</strong> est l'<strong>hyperviseur</strong> : le logiciel qui découpe ce matériel et en prête une partie à la machine virtuelle.</li>
+<li><strong>Rocky Linux</strong> est l'<strong>invité</strong>. Il croit avoir sa propre machine, mais tout lui est prêté par l'hôte.</li>
+</ul>
+<p>Il existe deux types d'hyperviseurs. Un hyperviseur de <strong>type 1</strong> tourne directement sur le matériel, sans système d'exploitation en dessous (VMware ESXi, Proxmox, Hyper-V) ; c'est ce qu'utilisent les datacenters. Un hyperviseur de <strong>type 2</strong> est un programme qui tourne sur un système d'exploitation existant (VirtualBox, VMware Workstation). VirtualBox est de type 2.</p>
+<p>Pourquoi une VM ? L'<strong>isolation</strong> (casser Rocky ne touche pas mon PC), les <strong>snapshots</strong> (figer la machine et revenir en arrière), la <strong>portabilité</strong> (toute la machine tient en quelques fichiers) et le <strong>coût</strong> (un seul serveur physique peut faire tourner des dizaines de VM). Les processeurs modernes ont des instructions spéciales pour cela (<strong>Intel VT-x</strong>, <strong>AMD-V</strong>) : le code de l'invité s'exécute directement sur le vrai processeur, mais reste enfermé dans sa bulle.</p>
+<h3 id="resources-given-to-the-vm-fr">Ressources données à la VM</h3>
+<table>
+<thead>
+<tr>
+<th>Ressource</th>
+<th>Ce que c'est</th>
+<th>Mon choix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CPU</td>
+<td>vCPU : des cœurs du vrai processeur prêtés à la VM</td>
+<td>1 à 2 vCPU ; un serveur sans interface graphique calcule très peu</td>
+</tr>
+<tr>
+<td>RAM</td>
+<td>Mémoire de travail, rapide, effacée à l'extinction</td>
+<td>2048 Mo ; l'installateur Anaconda tourne entièrement en RAM</td>
+</tr>
+<tr>
+<td>Disque</td>
+<td>Un fichier <code>.vdi</code> sur l'hôte, vu comme <code>/dev/sda</code> par Rocky</td>
+<td>20 Go, alloué dynamiquement</td>
+</tr>
+<tr>
+<td>Réseau</td>
+<td>Carte virtuelle <code>enp0s3</code> en mode <strong>NAT</strong></td>
+<td>VM en <code>10.0.2.15</code>, passerelle <code>10.0.2.2</code>, DNS <code>10.0.2.3</code></td>
+</tr>
+<tr>
+<td>Lecteur optique</td>
+<td>Lecteur CD virtuel</td>
+<td>L'ISO de Rocky, seulement pour l'installation</td>
+</tr>
+</tbody>
+</table>
+<p>Un <code>.vdi</code> <strong>dynamique</strong> commence petit et grandit au fur et à mesure que la VM écrit, jusqu'à 20 Go. 20 Go suffisent pour le partitionnement bonus (environ 18 Go) avec une petite marge. En mode NAT, VirtualBox se comporte comme une box internet : la VM peut joindre Internet, mais personne ne peut la joindre depuis l'extérieur. C'est pour cela qu'une règle de <strong>redirection de port</strong> (hôte 4242 → invité 4242) est nécessaire plus tard pour SSH.</p>
+<h3 id="linux-red-hat-and-rocky-fr">Linux, Red Hat et Rocky</h3>
+<p><strong>Linux</strong> est un <strong>noyau</strong> : le cœur qui parle au matériel et partage le processeur, la mémoire, les fichiers et le réseau entre les programmes. Une <strong>distribution</strong> assemble ce noyau avec des milliers de programmes livrés sous forme de <strong>paquets</strong>. Il existe deux grandes familles :</p>
+<table>
+<thead>
+<tr>
+<th>Famille</th>
+<th>Distributions</th>
+<th>Paquets</th>
+<th>Outil</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Debian</td>
+<td>Debian, Ubuntu, Kali</td>
+<td><code>.deb</code></td>
+<td><code>apt</code> / <code>dpkg</code></td>
+</tr>
+<tr>
+<td>Red Hat</td>
+<td>RHEL, Fedora, CentOS Stream, Rocky, AlmaLinux</td>
+<td><code>.rpm</code></td>
+<td><code>dnf</code> / <code>rpm</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Red Hat</strong> vend <strong>RHEL</strong>, le Linux le plus utilisé en entreprise, avec 10 ans de support par version. Les nouveautés passent par <strong>Fedora → CentOS Stream → RHEL</strong>. En 2020, CentOS (la copie gratuite de RHEL) est devenu CentOS Stream ; l'un des fondateurs de CentOS, Gregory Kurtzer, a alors lancé <strong>Rocky Linux</strong> : une reconstruction gratuite, compatible avec RHEL. Choisir Rocky, c'est travailler avec <strong>dnf</strong>, <strong>SELinux</strong>, <strong>firewalld</strong>, l'installateur <strong>Anaconda</strong> et le système de fichiers <strong>XFS</strong>, les mêmes outils qu'en production. Rocky 10 exige un processeur <strong>x86-64-v3</strong> (AVX2).</p>
+<h3 id="how-the-machine-boots-fr">Comment la machine démarre</h3>
+<p>Chaque maillon de la chaîne charge le suivant, et chaque partition spéciale existe parce qu'un maillon en a besoin :</p>
+<pre><code>BIOS → GRUB → noyau + initramfs → phrase de passe LUKS → LVM → systemd → login
+</code></pre>
+<ol>
+<li>Le <strong>BIOS</strong> (firmware fourni par VirtualBox) vérifie le matériel et cherche un disque amorçable.</li>
+<li>La <strong>table des partitions</strong> est la carte du disque : où chaque partition commence et finit. MBR (1983) permet 4 partitions primaires, des disques jusqu'à 2 To et ne garde qu'une copie. <strong>GPT</strong>, le format moderne, permet 128 partitions et des disques énormes, et garde une copie de secours à la fin du disque. Rocky utilise GPT.</li>
+<li>Avec BIOS + GPT, le chargeur d'amorçage a besoin d'un tout petit espace : <strong>sda1, la partition BIOS boot de 1 Mo</strong>, sans système de fichiers.</li>
+<li><strong>GRUB</strong> affiche le menu de démarrage et charge le noyau depuis <code>/boot</code>. Dans cette configuration, il ne sait pas ouvrir un disque chiffré, donc <strong><code>/boot</code> reste non chiffré</strong>.</li>
+<li>Le <strong>noyau</strong> (<code>vmlinuz</code>) démarre avec l'<strong>initramfs</strong>, un petit système temporaire en RAM. Il demande la <strong>phrase de passe LUKS</strong>, ouvre la partition chiffrée, active LVM et monte <code>/</code>.</li>
+<li><strong>systemd</strong> (PID 1) lance tous les services, monte ce qui est listé dans <code>/etc/fstab</code> et affiche l'invite de connexion.</li>
+</ol>
+<h3 id="partitions-one-by-one-fr">Les partitions, une par une</h3>
+<table>
+<thead>
+<tr>
+<th>Partition</th>
+<th>Taille</th>
+<th>Rôle</th>
+<th>Chiffrée ?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sda1</code></td>
+<td>1 Mo</td>
+<td>BIOS boot : le code de GRUB</td>
+<td>pas de système de fichiers</td>
+</tr>
+<tr>
+<td><code>sda2</code> → <code>/boot</code></td>
+<td>1 Go</td>
+<td>Noyaux et initramfs</td>
+<td><strong>non</strong> : GRUB doit pouvoir la lire</td>
+</tr>
+<tr>
+<td><code>sda3</code> → LUKS → LVM</td>
+<td>le reste</td>
+<td>Tout le reste</td>
+<td><strong>oui</strong></td>
+</tr>
+<tr>
+<td><code>root</code> → <code>/</code></td>
+<td></td>
+<td>Le système lui-même</td>
+<td>oui</td>
+</tr>
+<tr>
+<td><code>swap</code></td>
+<td>~ taille de la RAM</td>
+<td>Mémoire de secours sur le disque</td>
+<td>oui (elle peut contenir des données de la RAM)</td>
+</tr>
+<tr>
+<td><code>home</code> → <code>/home</code></td>
+<td></td>
+<td>Fichiers des utilisateurs</td>
+<td>oui</td>
+</tr>
+<tr>
+<td><code>var</code> → <code>/var</code></td>
+<td></td>
+<td>Données variables : caches, bases de données</td>
+<td>oui</td>
+</tr>
+<tr>
+<td><code>tmp</code> → <code>/tmp</code></td>
+<td></td>
+<td>Fichiers temporaires</td>
+<td>oui</td>
+</tr>
+<tr>
+<td><code>var-log</code> → <code>/var/log</code></td>
+<td></td>
+<td>Journaux</td>
+<td>oui</td>
+</tr>
+</tbody>
+</table>
+<p>Séparer les dossiers dans leurs propres volumes a deux avantages : un volume plein ne peut pas remplir tout le système (des journaux qui explosent restent dans <code>/var/log</code>), et chaque volume peut avoir ses propres options de montage (par exemple <code>noexec</code> sur <code>/tmp</code>).</p>
+<h3 id="luks-encryption-fr">Chiffrement LUKS</h3>
+<p><strong>LUKS</strong> (Linux Unified Key Setup) est le standard du chiffrement de disque sous Linux. Il chiffre une partition entière avec <strong>AES</strong>. Les données sont chiffrées avec une <strong>clé maître</strong> aléatoire ; cette clé est elle-même stockée, chiffrée avec ma <strong>phrase de passe</strong>, dans l'un des <strong>emplacements de clé</strong> (key slots) de l'en-tête LUKS. Changer la phrase de passe ne rechiffre que la clé maître, pas les 19 Go de données, et plusieurs phrases de passe peuvent ouvrir le même disque.</p>
+<p>LUKS protège les <strong>données au repos</strong> : si quelqu'un vole le <code>.vdi</code>, rien n'est lisible sans la phrase de passe. Il ne protège pas une machine allumée et déverrouillée ; ça, c'est le rôle des mots de passe, du pare-feu et de SELinux.</p>
+<h3 id="lvm-fr">LVM</h3>
+<p><strong>LVM</strong> (Logical Volume Manager) ajoute une couche souple entre le disque et les systèmes de fichiers :</p>
+<ul>
+<li><strong>PV</strong> (volume physique) : le conteneur LUKS une fois ouvert.</li>
+<li><strong>VG</strong> (groupe de volumes) : une réserve d'espace formée de PV, ici <strong>LVMGroup</strong>.</li>
+<li><strong>LV</strong> (volumes logiques) : les « partitions virtuelles » découpées dans la réserve : root, swap, home, var, tmp, var-log.</li>
+</ul>
+<p>La réserve est divisée en petits blocs appelés <strong>extents</strong> (4 Mo par défaut). Un volume peut grandir pendant qu'il est monté (<code>lvextend -r</code>), on peut ajouter de nouveaux disques à la réserve, et les volumes ont des noms lisibles comme <code>/dev/LVMGroup/home</code>.</p>
+<h3 id="file-systems-fr">Systèmes de fichiers</h3>
+<p>Une partition n'est qu'une suite d'octets bruts. Un <strong>système de fichiers</strong> est la structure écrite dessus pour ranger des fichiers avec des noms, des dossiers, des permissions et des dates. Chaque fichier est décrit par un <strong>inode</strong> (propriétaire, permissions, taille, dates, étiquette SELinux, emplacement des données). Les systèmes de fichiers sont <strong>journalisés</strong> : ils notent d'abord dans un journal ce qu'ils vont faire, si bien qu'un plantage est réparé en quelques secondes.</p>
+<p>Rocky utilise <strong>XFS</strong> par défaut (Debian utilise ext4). XFS gère bien les gros fichiers et les écritures en parallèle et peut <strong>grandir</strong> pendant qu'il est monté, mais il ne peut <strong>jamais rétrécir</strong> : sur Rocky, mieux vaut commencer petit et agrandir plus tard avec LVM.</p>
+<p>Linux a une seule arborescence qui commence à <code>/</code>. <strong>Monter</strong> un volume l'accroche à un dossier de cette arborescence. <code>/etc/fstab</code> liste ce qu'il faut monter à chaque démarrage ; <code>/etc/crypttab</code> ouvre d'abord le conteneur LUKS.</p>
+<h3 id="installer-choices-fr">Choix dans l'installateur</h3>
+<ul>
+<li><strong>Installation minimale</strong> : le sujet interdit toute interface graphique. Moins de paquets, c'est aussi une <strong>surface d'attaque</strong> plus petite : moins de programmes qui pourraient contenir une faille, moins de services à l'écoute.</li>
+<li><strong>KDump désactivé</strong> : il réserve de la RAM pour un second noyau qui sauvegarde la mémoire après un plantage. Utile en production, inutile ici.</li>
+<li><strong>Nom d'hôte</strong> : login + 42.</li>
+<li><strong>Mot de passe root et un utilisateur normal</strong> : root n'a aucune limite ; le travail de tous les jours se fait avec un utilisateur normal qui utilise <code>sudo</code> quand c'est nécessaire.</li>
 </ul></article></div>
 <section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/01-install-1.png" alt="VirtualBox settings"> --><div class="slot">Screenshot 1<small>images/01-install-1.png</small></div><figcaption><code>VirtualBox settings</code> · CPU, RAM, 20 GB disk, NAT</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/01-install-2.png" alt="Anaconda: installation summary"> --><div class="slot">Screenshot 2<small>images/01-install-2.png</small></div><figcaption><code>Anaconda: installation summary</code></figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/01-install-3.png" alt="Anaconda: manual partitioning"> --><div class="slot">Screenshot 3<small>images/01-install-3.png</small></div><figcaption><code>Anaconda: manual partitioning</code> · encryption + LVM</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/01-install-4.png" alt="lsblk"> --><div class="slot">Screenshot 4<small>images/01-install-4.png</small></div><figcaption><code>lsblk</code> · the final layout</figcaption></figure></div></section><div class="pn"><a href="../index.html"><small>← Back</small>Home</a><a class="r" href="02-users.html"><small>Next →</small>Users &amp; groups</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
