@@ -6,9 +6,114 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div><div><div class="lbl">Step 2</div><h1>Users &amp; groups</h1></div></div>
 <p class="lead">Hostname, a user named after my login, groups user42 and sudo.</p>
-<div class="panels">
-<div class="panel"><h2>Key concepts</h2><ul><li>Hostname login42</li><li>UID / GID, /etc/passwd, /etc/shadow</li><li>Groups user42, sudo, wheel</li></ul></div>
-<div class="panel"><h2>What I did and why</h2><p><span class="todo">TODO</span>Explain your choices in your own words.</p></div>
-<div class="panel"><h2>Problems I ran into</h2><p><span class="todo">TODO</span>The problem, the cause, and how you fixed it.</p></div>
-<div class="panel"><h2>Proof</h2><p><span class="todo">TODO</span>Add a screenshot: <code>&lt;img src="../images/02-users.png"&gt;</code></p></div>
-</div><div class="pn"><a href="01-install.html"><small>← Previous</small>VM &amp; installation</a><a class="r" href="03-sudo.html"><small>Next →</small>Strict sudo</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
+<div class="layout"><nav class="toc"><b>On this page</b><a href="#the-hostname">The hostname</a><a href="#users">Users</a><a href="#groups">Groups</a><a href="#why-not-work-as-root">Why not work as root</a><a href="#the-files-behind-an-account">The files behind an account</a><a href="#home-directories-and-permissions">Home directories and permissions</a><a href="#identity-in-a-session">Identity in a session</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="the-hostname">The hostname</h3>
+<p>The <strong>hostname</strong> is the name of the machine. It appears in the prompt (<code>user@hostname</code>), at the start of every log line, and in <code>wall</code> messages. The subject requires <strong>my login followed by 42</strong>.</p>
+<ul>
+<li><code>/etc/hostname</code> holds the permanent name, read at every boot.</li>
+<li>The kernel keeps the current name in memory.</li>
+<li><code>hostnamectl set-hostname &lt;name&gt;</code> (a <strong>systemd</strong> tool) updates both at once.</li>
+<li><code>/etc/hosts</code> is a small local "IP → name" directory checked before DNS.</li>
+</ul>
+<p>The shell prompt only changes at the next login, so a reboot is the proof that the change is permanent.</p>
+<h3 id="users">Users</h3>
+<p>For the kernel, a user is not a name but a number: the <strong>UID</strong>. Every file and process carries the UID of its owner, and permissions are checked by comparing numbers.</p>
+<table>
+<thead>
+<tr>
+<th>UID</th>
+<th>Who</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td><strong>root</strong>: no permission check at all</td>
+</tr>
+<tr>
+<td>1–999</td>
+<td><strong>System accounts</strong>: one per service (sshd, chrony…), usually without password or shell (<code>/sbin/nologin</code>)</td>
+</tr>
+<tr>
+<td>1000+</td>
+<td><strong>Humans</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Running each service under its own low-privilege account limits the damage if that service is compromised.</p>
+<p><strong><code>/etc/passwd</code></strong> has one line per account, seven fields separated by <code>:</code>: login, <code>x</code>, UID, primary GID, comment, home directory, shell. It is readable by everyone, which is why passwords were moved out of it.</p>
+<p><strong><code>/etc/shadow</code></strong> is readable <strong>only by root</strong>. It stores the <strong>hashed</strong> password and the expiry rules. A hash is one-way: the system hashes what I type at login and compares. A random <strong>salt</strong> is added before hashing so that two identical passwords give two different hashes.</p>
+<p><code>useradd -m</code> creates the account and its home directory, copying the starter files from <code>/etc/skel</code>. On Rocky, <code>adduser</code> is just a link to <code>useradd</code>.</p>
+<h3 id="groups">Groups</h3>
+<p>A <strong>group</strong> (identified by a <strong>GID</strong>) gathers users to give them the same rights at once. Removing someone's right is just removing them from the group.</p>
+<ul>
+<li>The <strong>primary group</strong> is written in <code>/etc/passwd</code>. On Rocky, <code>useradd</code> creates a group with the same name as the user.</li>
+<li><strong>Secondary groups</strong> are listed in <code>/etc/group</code> and add extra rights.</li>
+</ul>
+<p>On the Red Hat family, the administrators' group is historically <strong>wheel</strong>; on Debian it is <strong>sudo</strong>. The subject expects a <code>sudo</code> group, which does not exist on Rocky: I create it, and it only gets real power once a rule for it is added to the sudo configuration (step 3). <strong>user42</strong> has no special right; it shows that I can create a group and add someone to it.</p>
+<p><code>usermod -aG group user</code> adds a secondary group. Without <code>-a</code>, <code>-G</code> <strong>replaces</strong> all secondary groups, a classic mistake. Groups are read at login, so the user must log in again to see a new one.</p>
+<h3 id="why-not-work-as-root">Why not work as root</h3>
+<p>root has no limits: a typo or a compromise affects the whole system, and when everyone shares root, nobody knows who did what. A normal user who calls <code>sudo</code> acts deliberately, with their own password, and every action is logged.</p>
+<h3 id="the-files-behind-an-account">The files behind an account</h3>
+<p>Creating one user touches several files at once. Knowing them makes every later step easier to read:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Readable by</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/etc/passwd</code></td>
+<td>everyone</td>
+<td>login, UID, GID, comment, home, shell</td>
+</tr>
+<tr>
+<td><code>/etc/shadow</code></td>
+<td>root only</td>
+<td>password hash + expiry dates (step 4)</td>
+</tr>
+<tr>
+<td><code>/etc/group</code></td>
+<td>everyone</td>
+<td>group name, GID, list of secondary members</td>
+</tr>
+<tr>
+<td><code>/etc/gshadow</code></td>
+<td>root only</td>
+<td>group passwords and administrators (rarely used)</td>
+</tr>
+<tr>
+<td><code>/etc/login.defs</code></td>
+<td>everyone</td>
+<td>defaults copied at creation: UID ranges, password ages</td>
+</tr>
+<tr>
+<td><code>/etc/skel/</code></td>
+<td>everyone</td>
+<td>starter files copied into each new home (<code>.bashrc</code>, <code>.bash_profile</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>A line of <code>/etc/group</code> reads <code>sudo:x:1001:haait-ba</code>: group name, <code>x</code>, GID, then the members separated by commas. A user whose <strong>primary</strong> group is <code>sudo</code> would not appear in that last field, which is why <code>id</code> is the most reliable way to read someone's groups.</p>
+<h3 id="home-directories-and-permissions">Home directories and permissions</h3>
+<p>Each human user gets <code>/home/&lt;login&gt;</code>, owned by them, with mode <code>700</code> on Rocky: only the owner can enter it. Permissions are three triplets, <strong>owner / group / others</strong>, each made of <strong>r</strong> (read, 4), <strong>w</strong> (write, 2) and <strong>x</strong> (execute, 1; for a folder, "enter it"). <code>drwx------</code> therefore means "a directory, everything for the owner, nothing for the rest".</p>
+<p>The shell set in <code>/etc/passwd</code> decides what happens at login. Humans get <code>/bin/bash</code>; service accounts get <code>/sbin/nologin</code>, which politely refuses any interactive session. An attacker who steals a service account's identity therefore gets no shell.</p>
+<h3 id="identity-in-a-session">Identity in a session</h3>
+<p>When I log in, the system builds my <strong>credentials</strong>: UID, primary GID and the list of secondary groups. Every program I start inherits them, and the kernel checks them for every file access. That is why a new group only appears after logging in again: the running session keeps the list it received at login.</p>
+<ul>
+<li><code>whoami</code> prints the current user, <code>id</code> prints UID, GID and every group.</li>
+<li><code>su - &lt;user&gt;</code> opens a new session as someone else (with their password), which is the quickest way to test a freshly added group.</li>
+<li><code>who</code> lists open sessions and their terminals (<code>tty1</code> for the console, <code>pts/0</code> for SSH).</li>
+</ul>
+<h3 id="checking-it">Checking it</h3>
+<p>These commands only read, so they are safe to run at any time:</p>
+<pre><code>hostnamectl                 # static hostname = login + 42
+id &lt;login&gt;                  # groups: &lt;login&gt;, sudo, user42
+getent group sudo user42    # members of each group
+grep &lt;login&gt; /etc/passwd    # UID ≥ 1000, home, /bin/bash
+ls -ld /home/&lt;login&gt;        # owner and mode 700
+</code></pre>
+<p><code>getent</code> asks the system's name service instead of reading the file directly, so it would also show accounts coming from a central directory (LDAP), as in a company network.</p></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/02-users-1.png" alt="hostnamectl"> --><div class="slot">Screenshot 1<small>images/02-users-1.png</small></div><figcaption><code>hostnamectl</code> · static hostname = login + 42</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/02-users-2.png" alt="id &lt;login&gt;"> --><div class="slot">Screenshot 2<small>images/02-users-2.png</small></div><figcaption><code>id &lt;login&gt;</code> · groups: &lt;login&gt;, sudo, user42</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/02-users-3.png" alt="getent group sudo user42"> --><div class="slot">Screenshot 3<small>images/02-users-3.png</small></div><figcaption><code>getent group sudo user42</code> · members of each group</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/02-users-4.png" alt="grep &lt;login&gt; /etc/passwd"> --><div class="slot">Screenshot 4<small>images/02-users-4.png</small></div><figcaption><code>grep &lt;login&gt; /etc/passwd</code> · UID ≥ 1000, home, /bin/bash</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/02-users-5.png" alt="ls -ld /home/&lt;login&gt;"> --><div class="slot">Screenshot 5<small>images/02-users-5.png</small></div><figcaption><code>ls -ld /home/&lt;login&gt;</code> · owner and mode 700</figcaption></figure></div></section><div class="pn"><a href="01-install.html"><small>← Previous</small>VM &amp; installation</a><a class="r" href="03-sudo.html"><small>Next →</small>Strict sudo</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>

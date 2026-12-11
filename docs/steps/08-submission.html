@@ -6,9 +6,66 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg></div><div><div class="lbl">Step 8</div><h1>Submission</h1></div></div>
 <p class="lead">SHA-1 signature of the virtual disk, README and defense.</p>
-<div class="panels">
-<div class="panel"><h2>Key concepts</h2><ul><li>Hashing and integrity</li><li>Snapshots and clones</li><li>Defense checklist</li></ul></div>
-<div class="panel"><h2>What I did and why</h2><p><span class="todo">TODO</span>Explain your choices in your own words.</p></div>
-<div class="panel"><h2>Problems I ran into</h2><p><span class="todo">TODO</span>The problem, the cause, and how you fixed it.</p></div>
-<div class="panel"><h2>Proof</h2><p><span class="todo">TODO</span>Add a screenshot: <code>&lt;img src="../images/08-submission.png"&gt;</code></p></div>
-</div><div class="pn"><a href="07-monitoring.html"><small>← Previous</small>Monitoring</a><a class="r" href="b1-partitions.html"><small>Next →</small>Partitions</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
+<div class="layout"><nav class="toc"><b>On this page</b><a href="#what-is-handed-in">What is handed in</a><a href="#hash-functions">Hash functions</a><a href="#why-the-signature-changes">Why the signature changes</a><a href="#snapshots-and-clones">Snapshots and clones</a><a href="#the-readme">The README</a><a href="#computing-the-fingerprint">Computing the fingerprint</a><a href="#the-git-repository">The Git repository</a><a href="#before-handing-in">Before handing in</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-is-handed-in">What is handed in</h3>
+<p>The virtual machine itself (several GB) is not submitted. The Git repository only contains a <strong><code>signature.txt</code></strong> file with the <strong>SHA-1 hash</strong> of the <code>.vdi</code> disk, and a <strong>README.md</strong>. On defense day, the evaluator computes the hash of my <code>.vdi</code> and compares: if they differ, the machine changed since submission.</p>
+<h3 id="hash-functions">Hash functions</h3>
+<p>A hash function turns data of any size (here 20 GB) into a fixed-size <strong>fingerprint</strong>: SHA-1 produces 160 bits, written as 40 hexadecimal characters.</p>
+<ul>
+<li><strong>Deterministic</strong>: the same file always gives the same fingerprint.</li>
+<li><strong>Avalanche effect</strong>: changing one bit changes the whole fingerprint.</li>
+<li><strong>One-way</strong>: the file cannot be rebuilt from the fingerprint.</li>
+<li><strong>Collision resistant</strong>: it is very hard to find two files with the same fingerprint.</li>
+</ul>
+<p>That is why a fingerprint proves <strong>integrity</strong>: identical fingerprint, identical file to the last byte. SHA-1 is considered broken for security since 2017 (Google's "SHAttered" collision) and SHA-256 is preferred today, but it is still fine for detecting an accidental change. Strictly speaking, this "signature" is a checksum: a real digital signature uses a private key.</p>
+<h3 id="why-the-signature-changes">Why the signature changes</h3>
+<p>Booting the VM, even just to log in, writes to the disk: logs, last boot time, the monitoring job, the file-system journal. The <code>.vdi</code> changes, so its hash changes. After computing the signature, the original VM must not be started again.</p>
+<h3 id="snapshots-and-clones">Snapshots and clones</h3>
+<ul>
+<li>A <strong>snapshot</strong> freezes the VM: VirtualBox stops writing to the original <code>.vdi</code> and sends new writes to a separate differencing file. Deleting a snapshot merges those writes back, which changes the hash.</li>
+<li>A <strong>clone</strong> is a full copy of the VM. Practising on a clone is the simplest way to keep the original untouched.</li>
+</ul>
+<p>The safe order: finish and check everything → shut down cleanly → clone for practice → hash the <strong>original</strong> <code>.vdi</code> → commit <code>signature.txt</code> → never boot the original before the defense.</p>
+<h3 id="the-readme">The README</h3>
+<p>The subject requires a README that lets anyone understand the project quickly: an italic first line crediting the author, a <strong>Description</strong>, <strong>Instructions</strong>, <strong>Resources</strong> (including how AI was used), and a project description explaining the choice of operating system, the design choices (partitioning, security policies, user management, services) and four comparisons: Debian vs Rocky, AppArmor vs SELinux, UFW vs firewalld, VirtualBox vs UTM.</p>
+<h3 id="computing-the-fingerprint">Computing the fingerprint</h3>
+<p>The command depends on the host system, but the result is the same 40 characters:</p>
+<table>
+<thead>
+<tr>
+<th>Host</th>
+<th>Command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux</td>
+<td><code>sha1sum &lt;disk&gt;.vdi</code></td>
+</tr>
+<tr>
+<td>macOS</td>
+<td><code>shasum &lt;disk&gt;.vdi</code></td>
+</tr>
+<tr>
+<td>Windows</td>
+<td><code>certUtil -hashfile &lt;disk&gt;.vdi sha1</code></td>
+</tr>
+</tbody>
+</table>
+<p>Reading 20 GB takes a while: the whole file is read once, block by block. The VM must be <strong>powered off</strong> (not paused or saved) when the hash is computed, otherwise VirtualBox may still write to the disk.</p>
+<h3 id="the-git-repository">The Git repository</h3>
+<p>The repository given for the project contains only what the subject asks for: <code>signature.txt</code> at the root (the hash alone, no file name) and the README. Large files like the <code>.vdi</code> never go into Git: it is built for text history, not multi-gigabyte binaries, and the school's repositories refuse them.</p>
+<h3 id="before-handing-in">Before handing in</h3>
+<ul>
+<li>Every mandatory point checked one last time on the original VM.</li>
+<li>The VM shut down cleanly with <code>sudo poweroff</code>.</li>
+<li>No snapshot left on the original (or the hash taken on the right file).</li>
+<li>A clone made for practice, and only the clone booted afterwards.</li>
+<li><code>signature.txt</code> and the README committed and pushed.</li>
+</ul>
+<h3 id="checking-it">Checking it</h3>
+<pre><code>sha1sum &lt;disk&gt;.vdi        # compare with signature.txt, character by character
+cat signature.txt
+git log --oneline -1      # the submitted commit
+</code></pre>
+<p>If the two fingerprints match, the machine evaluated is byte for byte the machine handed in.</p></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/08-submission-1.png" alt="sha1sum &lt;disk&gt;.vdi"> --><div class="slot">Screenshot 1<small>images/08-submission-1.png</small></div><figcaption><code>sha1sum &lt;disk&gt;.vdi</code> · compare with signature.txt, character by character</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/08-submission-2.png" alt="cat signature.txt"> --><div class="slot">Screenshot 2<small>images/08-submission-2.png</small></div><figcaption><code>cat signature.txt</code></figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/08-submission-3.png" alt="git log --oneline -1"> --><div class="slot">Screenshot 3<small>images/08-submission-3.png</small></div><figcaption><code>git log --oneline -1</code> · the submitted commit</figcaption></figure></div></section><div class="pn"><a href="07-monitoring.html"><small>← Previous</small>Monitoring</a><a class="r" href="b1-partitions.html"><small>Next →</small>Partitions</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>

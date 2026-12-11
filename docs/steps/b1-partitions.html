@@ -6,9 +6,110 @@
 <a class="back" href="../index.html#bonus">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg></div><div><div class="lbl">Bonus 1</div><h1>Partitions</h1></div></div>
 <p class="lead">Detailed LVM layout with /srv, /var/log and sized volumes.</p>
-<div class="panels">
-<div class="panel"><h2>Key concepts</h2><ul><li>Why each partition</li><li>Choosing sizes on a 20 GB disk</li><li>Single LUKS layer</li></ul></div>
-<div class="panel"><h2>What I did and why</h2><p><span class="todo">TODO</span>Explain your choices in your own words.</p></div>
-<div class="panel"><h2>Problems I ran into</h2><p><span class="todo">TODO</span>The problem, the cause, and how you fixed it.</p></div>
-<div class="panel"><h2>Proof</h2><p><span class="todo">TODO</span>Add a screenshot: <code>&lt;img src="../images/b1-partitions.png"&gt;</code></p></div>
-</div><div class="pn"><a href="08-submission.html"><small>← Previous</small>Submission</a><a class="r" href="b2-wordpress.html"><small>Next →</small>WordPress</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
+<div class="layout"><nav class="toc"><b>On this page</b><a href="#why-more-partitions">Why more partitions</a><a href="#layout-on-a-20-gb-disk">Layout on a 20 GB disk</a><a href="#one-encryption-layer">One encryption layer</a><a href="#mount-options">Mount options</a><a href="#growing-a-volume-later">Growing a volume later</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="why-more-partitions">Why more partitions</h3>
+<p>The bonus asks for a more detailed layout, with sizes I choose and justify. Splitting the system into more volumes brings:</p>
+<ul>
+<li><strong>Isolation</strong>: logs that explode fill <code>/var/log</code>, not <code>/</code>; the system keeps running.</li>
+<li><strong>Mount options per use</strong>: <code>noexec,nosuid,nodev</code> on <code>/tmp</code> or <code>/home</code> so nothing can be executed from there.</li>
+<li><strong>Maintenance</strong>: <code>/home</code> or <code>/srv</code> can be backed up separately, and <code>/</code> can be reinstalled without losing data.</li>
+</ul>
+<h3 id="layout-on-a-20-gb-disk">Layout on a 20 GB disk</h3>
+<table>
+<thead>
+<tr>
+<th>Volume</th>
+<th>Size</th>
+<th>Why this size</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/boot</code> (unencrypted)</td>
+<td>1 GB</td>
+<td>2–3 kernels + initramfs (~150 MB each); Rocky's default</td>
+</tr>
+<tr>
+<td><code>/</code></td>
+<td>6 GB</td>
+<td>minimal system ~2 GB + web stack, with room for updates</td>
+</tr>
+<tr>
+<td><code>swap</code></td>
+<td>1.5 GB</td>
+<td>about the VM's RAM; emergency memory</td>
+</tr>
+<tr>
+<td><code>/home</code></td>
+<td>3 GB</td>
+<td>users' files, light on a server</td>
+</tr>
+<tr>
+<td><code>/var</code></td>
+<td>3 GB</td>
+<td>package cache and the <strong>MariaDB database</strong> (<code>/var/lib/mysql</code>)</td>
+</tr>
+<tr>
+<td><code>/srv</code></td>
+<td>1.5 GB</td>
+<td>data served by the machine, e.g. the website</td>
+</tr>
+<tr>
+<td><code>/tmp</code></td>
+<td>1.5 GB</td>
+<td>temporary files, isolated from <code>/</code></td>
+</tr>
+<tr>
+<td><code>/var/log</code></td>
+<td>the rest (~2.5 GB)</td>
+<td>system, sudo I/O, SELinux audit, web and fail2ban logs</td>
+</tr>
+</tbody>
+</table>
+<p>XFS can grow but never shrink, so sizes start modest; any volume can be extended later with <code>lvextend -r</code> if the pool still has free space.</p>
+<h3 id="one-encryption-layer">One encryption layer</h3>
+<p>Encryption is enabled <strong>once</strong>, on the partition under LVM. Ticking "encrypt" again on a logical volume encrypts it a second time inside the first layer: twice the passphrases, extra CPU work and no extra security.</p>
+<h3 id="mount-options">Mount options</h3>
+<p>Each line of <code>/etc/fstab</code> can carry options that restrict what the volume allows:</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Effect</th>
+<th>Useful on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>noexec</code></td>
+<td>no program can be executed from the volume</td>
+<td><code>/tmp</code>, <code>/var/tmp</code></td>
+</tr>
+<tr>
+<td><code>nosuid</code></td>
+<td>the setuid bit (like sudo's) is ignored</td>
+<td><code>/tmp</code>, <code>/home</code></td>
+</tr>
+<tr>
+<td><code>nodev</code></td>
+<td>device files are ignored</td>
+<td>everything except <code>/</code> and <code>/dev</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>/tmp</code> is writable by everyone, so it is a favourite place for an attacker to drop a program; <code>noexec</code> makes that program unrunnable from there. These options are a refinement, not a requirement of the subject.</p>
+<h3 id="growing-a-volume-later">Growing a volume later</h3>
+<p>If <code>/var/log</code> fills up, LVM lets me grow it without reinstalling, as long as the volume group still has free extents:</p>
+<ol>
+<li><code>vgs</code> shows the free space left in LVMGroup.</li>
+<li><code>lvextend -r -L +1G /dev/LVMGroup/var-log</code> grows the volume <strong>and</strong> its XFS file system in one step (<code>-r</code> = resize).</li>
+<li><code>df -h /var/log</code> shows the new size, with the volume still mounted.</li>
+</ol>
+<p>Leaving a little free space in the group is therefore a deliberate choice: it is a reserve for the volume that turns out to need it.</p>
+<h3 id="checking-it">Checking it</h3>
+<pre><code>lsblk                      # the tree: sda → sda3 → luks → LVMGroup-*
+sudo vgs ; sudo lvs        # pool and volumes with their sizes
+findmnt --real             # where each volume is mounted, with its options
+cat /etc/fstab             # what is mounted at boot
+</code></pre>
+<p>The <code>lsblk</code> output must match the subject's example: same volume names, same nesting, sizes of my own choice.</p></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/b1-partitions-1.png" alt="lsblk"> --><div class="slot">Screenshot 1<small>images/b1-partitions-1.png</small></div><figcaption><code>lsblk</code> · the tree: sda → sda3 → luks → LVMGroup-*</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b1-partitions-2.png" alt="sudo vgs ; sudo lvs"> --><div class="slot">Screenshot 2<small>images/b1-partitions-2.png</small></div><figcaption><code>sudo vgs ; sudo lvs</code> · pool and volumes with their sizes</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b1-partitions-3.png" alt="findmnt --real"> --><div class="slot">Screenshot 3<small>images/b1-partitions-3.png</small></div><figcaption><code>findmnt --real</code> · where each volume is mounted, with its options</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b1-partitions-4.png" alt="cat /etc/fstab"> --><div class="slot">Screenshot 4<small>images/b1-partitions-4.png</small></div><figcaption><code>cat /etc/fstab</code> · what is mounted at boot</figcaption></figure></div></section><div class="pn"><a href="08-submission.html"><small>← Previous</small>Submission</a><a class="r" href="b2-wordpress.html"><small>Next →</small>WordPress</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>

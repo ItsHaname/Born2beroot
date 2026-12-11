@@ -6,9 +6,120 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v6M15 9v6M9 15v6"/></svg></div><div><div class="lbl">Step 6</div><h1>Firewall</h1></div></div>
 <p class="lead">firewalld with a default-deny zone: only 4242 open.</p>
-<div class="panels">
-<div class="panel"><h2>Key concepts</h2><ul><li>Netfilter / nftables / firewalld</li><li>Zones, services, ports</li><li>Runtime vs permanent</li></ul></div>
-<div class="panel"><h2>What I did and why</h2><p><span class="todo">TODO</span>Explain your choices in your own words.</p></div>
-<div class="panel"><h2>Problems I ran into</h2><p><span class="todo">TODO</span>The problem, the cause, and how you fixed it.</p></div>
-<div class="panel"><h2>Proof</h2><p><span class="todo">TODO</span>Add a screenshot: <code>&lt;img src="../images/06-firewall.png"&gt;</code></p></div>
-</div><div class="pn"><a href="05-ssh.html"><small>← Previous</small>SSH &amp; SELinux</a><a class="r" href="07-monitoring.html"><small>Next →</small>Monitoring</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
+<div class="layout"><nav class="toc"><b>On this page</b><a href="#what-a-firewall-does">What a firewall does</a><a href="#the-linux-firewall-stack">The Linux firewall stack</a><a href="#firewalld-in-detail">firewalld in detail</a><a href="#the-path-of-a-packet">The path of a packet</a><a href="#reject-or-drop">Reject or drop</a><a href="#runtime-permanent-and-reload">Runtime, permanent and reload</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-a-firewall-does">What a firewall does</h3>
+<p>On a network, data travels in <strong>packets</strong>. Each packet carries a label: source IP, destination IP, <strong>protocol</strong> and <strong>destination port</strong>. A firewall reads that label and decides for each packet: <strong>accept</strong>, <strong>reject</strong> (telling the sender) or <strong>drop</strong> (silently).</p>
+<table>
+<thead>
+<tr>
+<th>Protocol</th>
+<th>Characteristics</th>
+<th>Examples</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>TCP</strong></td>
+<td>connection first (SYN, SYN-ACK, ACK), ordered and reliable</td>
+<td>SSH, HTTP, HTTPS</td>
+</tr>
+<tr>
+<td><strong>UDP</strong></td>
+<td>no connection, fast, no guarantee</td>
+<td>DNS, DHCP</td>
+</tr>
+<tr>
+<td><strong>ICMP</strong></td>
+<td>control messages, no port</td>
+<td>ping</td>
+</tr>
+</tbody>
+</table>
+<p>Only <strong>incoming</strong> traffic is filtered here; outgoing connections (like <code>dnf</code> downloading packages) are allowed. Their answers come back because the firewall is <strong>stateful</strong>: it remembers open connections and accepts packets that belong to an established one. Only <strong>new</strong> incoming connections are checked.</p>
+<p>The right policy is <strong>default deny</strong>: everything is closed, and only what is needed is opened. Every open port is a door, part of the network <strong>attack surface</strong>.</p>
+<h3 id="the-linux-firewall-stack">The Linux firewall stack</h3>
+<p>There is only <strong>one</strong> real filter, in the kernel; the other names are tools that feed it rules:</p>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Netfilter</strong></td>
+<td>the filter inside the kernel: hooks where every packet is examined</td>
+</tr>
+<tr>
+<td><strong>nftables</strong> (<code>nft</code>)</td>
+<td>the modern language for Netfilter rules, replacing iptables</td>
+</tr>
+<tr>
+<td><strong>iptables</strong></td>
+<td>the older language, no longer installed by default on Rocky 10</td>
+</tr>
+<tr>
+<td><strong>firewalld</strong></td>
+<td>a service on top of nftables: zones, services, ports, changes without cutting connections (Red Hat family)</td>
+</tr>
+<tr>
+<td><strong>UFW</strong></td>
+<td>"Uncomplicated Firewall", the simple equivalent on Debian/Ubuntu</td>
+</tr>
+</tbody>
+</table>
+<p>The firewall controls <strong>who can reach</strong> the machine; SELinux controls <strong>what each program may do</strong> once inside. Two independent layers: <strong>defence in depth</strong>.</p>
+<h3 id="firewalld-in-detail">firewalld in detail</h3>
+<p>A <strong>zone</strong> is a trust level given to a network interface. <code>drop</code> and <code>block</code> refuse everything, <code>trusted</code> accepts everything, and <strong><code>public</code></strong>, the default on Rocky, only lets listed services through. My interface <code>enp0s3</code> is in <code>public</code>.</p>
+<p>Inside a zone, one can open a <strong>service</strong> (a named group of ports defined in <code>/usr/lib/firewalld/services/</code>, e.g. <code>ssh</code> = 22/tcp, <code>http</code> = 80/tcp) or a raw <strong>port</strong> (<code>4242/tcp</code>). The <code>ssh</code> service would open 22, so the raw port 4242 is used instead.</p>
+<p>On Rocky, the <code>public</code> zone opens <code>ssh</code>, <code>cockpit</code> (web admin on 9090) and <code>dhcpv6-client</code> by default. They must be <strong>removed</strong> so that only 4242 remains.</p>
+<p>firewalld keeps two configurations: <strong>runtime</strong> (applied now, lost at reboot) and <strong>permanent</strong> (saved in <code>/etc/firewalld/</code>, loaded at boot). A change with <code>--permanent</code> needs <code>firewall-cmd --reload</code> to apply. This makes testing safe: if a rule locks me out, a reboot restores the saved configuration.</p>
+<p>firewalld is a <strong>systemd</strong> service: <code>systemctl enable</code> makes it start at every boot, as the subject requires.</p>
+<h3 id="the-path-of-a-packet">The path of a packet</h3>
+<p>When I type <code>ssh &lt;login&gt;@localhost -p 4242</code> on the host, the packet crosses several gates before reaching sshd:</p>
+<ol>
+<li><strong>VirtualBox NAT</strong>: the port forwarding rule sends host port 4242 to the VM's port 4242. Without the rule, the packet never enters the VM.</li>
+<li><strong>Netfilter / firewalld</strong>: the <code>public</code> zone checks the destination port. 4242/tcp is allowed, so the packet passes.</li>
+<li><strong>sshd</strong> must be listening on 4242, which SELinux only permits because the port carries the <code>ssh_port_t</code> label.</li>
+<li><strong>PAM</strong> then checks the password, and <code>PermitRootLogin no</code> refuses root.</li>
+</ol>
+<p>When something fails, testing each gate in this order finds the culprit quickly: is the service listening (<code>ss</code>)? is the port open (<code>firewall-cmd</code>)? does the forwarding rule exist (VirtualBox settings)? is SELinux blocking (<code>ausearch</code>)?</p>
+<h3 id="reject-or-drop">Reject or drop</h3>
+<p>For a closed port, firewalld <strong>rejects</strong> by default: the sender immediately receives "connection refused" (or an ICMP message). The <code>drop</code> zone instead says nothing, and the client waits until a timeout. Dropping hides the machine a little better from scanners; rejecting makes problems faster to diagnose. On this server the difference is small; what matters is that only one port answers.</p>
+<h3 id="runtime-permanent-and-reload">Runtime, permanent and reload</h3>
+<table>
+<thead>
+<tr>
+<th>Command style</th>
+<th>Applies</th>
+<th>Survives reboot</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>firewall-cmd --add-port=…</code></td>
+<td>immediately</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>firewall-cmd --permanent --add-port=…</code></td>
+<td>after <code>--reload</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>firewall-cmd --runtime-to-permanent</code></td>
+<td>saves the current runtime</td>
+<td>yes</td>
+</tr>
+</tbody>
+</table>
+<p>A common surprise: a rule added only with <code>--permanent</code> "does not work" because <code>--reload</code> was forgotten; a rule added without it "disappears" after a reboot.</p>
+<h3 id="checking-it">Checking it</h3>
+<pre><code>sudo systemctl is-enabled firewalld   # enabled
+sudo systemctl is-active firewalld    # active
+sudo firewall-cmd --get-active-zones  # public: enp0s3
+sudo firewall-cmd --list-all          # services: (none)  ports: 4242/tcp
+sudo nft list ruleset | less          # the real rules generated in the kernel
+</code></pre>
+<p><code>--list-all</code> must show no services and a single port. Any leftover <code>ssh</code>, <code>cockpit</code> or <code>dhcpv6-client</code> is a door left open.</p></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/06-firewall-1.png" alt="sudo systemctl is-enabled firewalld"> --><div class="slot">Screenshot 1<small>images/06-firewall-1.png</small></div><figcaption><code>sudo systemctl is-enabled firewalld</code> · enabled</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/06-firewall-2.png" alt="sudo systemctl is-active firewalld"> --><div class="slot">Screenshot 2<small>images/06-firewall-2.png</small></div><figcaption><code>sudo systemctl is-active firewalld</code> · active</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/06-firewall-3.png" alt="sudo firewall-cmd --get-active-zones"> --><div class="slot">Screenshot 3<small>images/06-firewall-3.png</small></div><figcaption><code>sudo firewall-cmd --get-active-zones</code> · public: enp0s3</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/06-firewall-4.png" alt="sudo firewall-cmd --list-all"> --><div class="slot">Screenshot 4<small>images/06-firewall-4.png</small></div><figcaption><code>sudo firewall-cmd --list-all</code> · services: (none)  ports: 4242/tcp</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/06-firewall-5.png" alt="sudo nft list ruleset | less"> --><div class="slot">Screenshot 5<small>images/06-firewall-5.png</small></div><figcaption><code>sudo nft list ruleset | less</code> · the real rules generated in the kernel</figcaption></figure></div></section><div class="pn"><a href="05-ssh.html"><small>← Previous</small>SSH &amp; SELinux</a><a class="r" href="07-monitoring.html"><small>Next →</small>Monitoring</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>

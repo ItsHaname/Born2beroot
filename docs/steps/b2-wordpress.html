@@ -6,9 +6,91 @@
 <a class="back" href="../index.html#bonus">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div><div><div class="lbl">Bonus 2</div><h1>WordPress</h1></div></div>
 <p class="lead">A WordPress site on lighttpd, PHP-FPM and MariaDB.</p>
-<div class="panels">
-<div class="panel"><h2>Key concepts</h2><ul><li>HTTP and FastCGI</li><li>MariaDB database and user</li><li>SELinux labels for the web</li></ul></div>
-<div class="panel"><h2>What I did and why</h2><p><span class="todo">TODO</span>Explain your choices in your own words.</p></div>
-<div class="panel"><h2>Problems I ran into</h2><p><span class="todo">TODO</span>The problem, the cause, and how you fixed it.</p></div>
-<div class="panel"><h2>Proof</h2><p><span class="todo">TODO</span>Add a screenshot: <code>&lt;img src="../images/b2-wordpress.png"&gt;</code></p></div>
-</div><div class="pn"><a href="b1-partitions.html"><small>← Previous</small>Partitions</a><a class="r" href="b3-fail2ban.html"><small>Next →</small>fail2ban</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
+<div class="layout"><nav class="toc"><b>On this page</b><a href="#how-a-dynamic-website-works">How a dynamic website works</a><a href="#the-path-of-a-request">The path of a request</a><a href="#cgi-fastcgi-and-php-fpm">CGI, FastCGI and PHP-FPM</a><a href="#why-lighttpd-and-mariadb">Why lighttpd and MariaDB</a><a href="#selinux-and-the-web">SELinux and the web</a><a href="#services-and-ports">Services and ports</a><a href="#securing-the-database">Securing the database</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="how-a-dynamic-website-works">How a dynamic website works</h3>
+<p>When a browser opens a page, it sends an <strong>HTTP request</strong> (<code>GET /index.php</code>) and receives a <strong>response</strong>: a status code (<code>200 OK</code>, <code>404 Not Found</code>, <code>500 Internal Server Error</code>) and content. HTTP runs over TCP, port <strong>80</strong> (443 for HTTPS, encrypted with TLS).</p>
+<table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>lighttpd</strong></td>
+<td>web server: receives HTTP requests, serves static files (images, CSS) directly</td>
+</tr>
+<tr>
+<td><strong>PHP-FPM</strong></td>
+<td>runs the PHP code and produces the HTML page</td>
+</tr>
+<tr>
+<td><strong>MariaDB</strong></td>
+<td>SQL database: posts, users, settings</td>
+</tr>
+<tr>
+<td><strong>WordPress</strong></td>
+<td>the application (CMS), written in PHP</td>
+</tr>
+</tbody>
+</table>
+<p>Together they form an <strong>LLMP</strong> stack (Linux, lighttpd, MariaDB, PHP), a cousin of the classic LAMP (Apache).</p>
+<h3 id="the-path-of-a-request">The path of a request</h3>
+<ol>
+<li>The browser asks the host on port 8080; VirtualBox forwards it to port 80 of the VM; firewalld lets HTTP through.</li>
+<li>lighttpd sees a <code>.php</code> file. It cannot run it, so it passes it to PHP-FPM through <strong>FastCGI</strong>.</li>
+<li>PHP-FPM runs WordPress, which queries MariaDB in <strong>SQL</strong>.</li>
+<li>MariaDB returns the data, PHP builds the HTML, lighttpd sends it back.</li>
+</ol>
+<h3 id="cgi-fastcgi-and-php-fpm">CGI, FastCGI and PHP-FPM</h3>
+<p><strong>CGI</strong> starts a new PHP program for every request, then kills it: simple but slow. <strong>FastCGI</strong> keeps PHP processes alive and reuses them. <strong>PHP-FPM</strong> (FastCGI Process Manager) manages that pool of processes and listens on a <strong>socket</strong>. Keeping the pieces separate also means that if PHP crashes, the web server keeps running, and each part runs with its own user and rights.</p>
+<h3 id="why-lighttpd-and-mariadb">Why lighttpd and MariaDB</h3>
+<p><strong>lighttpd</strong> is a lightweight server: one process, very little memory, built for many simultaneous connections; ideal for a small VM. On Rocky it comes from <strong>EPEL</strong> (Extra Packages for Enterprise Linux). <strong>MariaDB</strong> is a free fork of MySQL, created by MySQL's founders after Oracle bought it. A <strong>relational</strong> database stores data in <strong>tables</strong> linked together and queried with <strong>SQL</strong>. WordPress gets its own database and its own database user, with rights <strong>only</strong> on that database and only from the machine itself; the database port is never opened in the firewall.</p>
+<h3 id="selinux-and-the-web">SELinux and the web</h3>
+<p>lighttpd runs in the SELinux domain <code>httpd_t</code>. It may <strong>read</strong> files labelled <code>httpd_sys_content_t</code>, but not write to them. WordPress needs to write in <code>wp-content</code> (uploads, plugins), so that folder needs the <code>httpd_sys_rw_content_t</code> label, and some SELinux <strong>booleans</strong> (on/off switches of the policy) allow network access. Without that, the site returns errors even though Unix permissions look correct. SELinux stays in Enforcing mode.</p>
+<h3 id="services-and-ports">Services and ports</h3>
+<p>Each piece runs as a <strong>systemd</strong> service, enabled at boot, and listens in a different place:</p>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>Listens on</th>
+<th>Reachable from outside?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lighttpd</code></td>
+<td>TCP 80</td>
+<td>yes, through firewalld and the 8080 forwarding</td>
+</tr>
+<tr>
+<td><code>php-fpm</code></td>
+<td>a Unix socket file under <code>/run/php-fpm/</code></td>
+<td>no: only local programs can use a socket file</td>
+</tr>
+<tr>
+<td><code>mariadb</code></td>
+<td>TCP 3306 (local)</td>
+<td>no: the port is not opened in the firewall</td>
+</tr>
+</tbody>
+</table>
+<p>A <strong>Unix socket</strong> is a communication channel that exists as a file. It never touches the network, so it is faster than TCP and cannot be reached remotely.</p>
+<h3 id="securing-the-database">Securing the database</h3>
+<p>A fresh MariaDB comes with test accounts and settings meant for convenience. <code>mariadb-secure-installation</code> removes the anonymous users, the test database and remote root access. Then WordPress gets:</p>
+<ul>
+<li>one <strong>database</strong> of its own,</li>
+<li>one <strong>user</strong> allowed only from <code>localhost</code>,</li>
+<li>rights only on that database.</li>
+</ul>
+<p>If WordPress is ever compromised, the attacker reaches its own tables, not the rest of the server. WordPress stores those credentials in <code>wp-config.php</code>, which must not be readable by other users.</p>
+<h3 id="checking-it">Checking it</h3>
+<pre><code>systemctl is-active lighttpd php-fpm mariadb
+sudo ss -tlnp | grep -E ':80|:3306'     # 80 open, 3306 local only
+sudo firewall-cmd --list-ports          # 4242/tcp 80/tcp
+ls -Z /var/www                          # SELinux labels on the site
+curl -I http://localhost                # HTTP/1.1 200 OK
+</code></pre>
+<p>From the host, <code>http://localhost:8080</code> then shows the WordPress site served by the VM.</p></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-1.png" alt="systemctl is-active lighttpd php-fpm mariadb"> --><div class="slot">Screenshot 1<small>images/b2-wordpress-1.png</small></div><figcaption><code>systemctl is-active lighttpd php-fpm mariadb</code></figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-2.png" alt="sudo ss -tlnp | grep -E &#x27;:80|:3306&#x27;"> --><div class="slot">Screenshot 2<small>images/b2-wordpress-2.png</small></div><figcaption><code>sudo ss -tlnp | grep -E &#x27;:80|:3306&#x27;</code> · 80 open, 3306 local only</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-3.png" alt="sudo firewall-cmd --list-ports"> --><div class="slot">Screenshot 3<small>images/b2-wordpress-3.png</small></div><figcaption><code>sudo firewall-cmd --list-ports</code> · 4242/tcp 80/tcp</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-4.png" alt="ls -Z /var/www"> --><div class="slot">Screenshot 4<small>images/b2-wordpress-4.png</small></div><figcaption><code>ls -Z /var/www</code> · SELinux labels on the site</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-5.png" alt="curl -I http://localhost"> --><div class="slot">Screenshot 5<small>images/b2-wordpress-5.png</small></div><figcaption><code>curl -I http://localhost</code> · HTTP/1.1 200 OK</figcaption></figure></div></section><div class="pn"><a href="b1-partitions.html"><small>← Previous</small>Partitions</a><a class="r" href="b3-fail2ban.html"><small>Next →</small>fail2ban</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>

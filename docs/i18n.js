@@ -80,13 +80,18 @@
     "SELinux labels for the web": "Étiquettes SELinux pour le web",
     "Jails, filters, actions": "Jails, filtres, actions",
     "Integration with firewalld": "Intégration avec firewalld",
-    "Why this service": "Pourquoi ce service"
+    "Why this service": "Pourquoi ce service",
+    "On this page": "Sur cette page",
+    "Practice": "En pratique",
+    "What I actually did on my VM, with screenshots.": "Ce que j'ai vraiment fait sur ma VM, avec des captures d'écran."
   };
 
   function fr(text) {
     if (FR[text]) return FR[text];
     var m = text.match(/^Step (\d+)$/);
-    return m ? "Étape " + m[1] : null;
+    if (m) return "Étape " + m[1];
+    m = text.match(/^Screenshot (\d+)$/);
+    return m ? "Capture " + m[1] : null;
   }
 
   var originals = [];   // [node, kind, englishValue]

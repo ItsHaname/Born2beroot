@@ -6,9 +6,104 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></div><div><div class="lbl">Step 5</div><h1>SSH &amp; SELinux</h1></div></div>
 <p class="lead">SSH on port 4242, no root login, SELinux kept Enforcing.</p>
-<div class="panels">
-<div class="panel"><h2>Key concepts</h2><ul><li>sshd configuration</li><li>SELinux port labelling</li><li>Port forwarding from the host</li></ul></div>
-<div class="panel"><h2>What I did and why</h2><p><span class="todo">TODO</span>Explain your choices in your own words.</p></div>
-<div class="panel"><h2>Problems I ran into</h2><p><span class="todo">TODO</span>The problem, the cause, and how you fixed it.</p></div>
-<div class="panel"><h2>Proof</h2><p><span class="todo">TODO</span>Add a screenshot: <code>&lt;img src="../images/05-ssh.png"&gt;</code></p></div>
-</div><div class="pn"><a href="04-passwords.html"><small>← Previous</small>Password policy</a><a class="r" href="06-firewall.html"><small>Next →</small>Firewall</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
+<div class="layout"><nav class="toc"><b>On this page</b><a href="#ssh">SSH</a><a href="#port-4242-and-no-root-login">Port 4242 and no root login</a><a href="#selinux-and-the-ssh-port">SELinux and the SSH port</a><a href="#reaching-the-vm-from-the-host">Reaching the VM from the host</a><a href="#passwords-and-keys">Passwords and keys</a><a href="#logs-and-sessions">Logs and sessions</a><a href="#restarting-safely">Restarting safely</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="ssh">SSH</h3>
+<p>A server has no screen and no keyboard: it is administered <strong>remotely</strong>. <strong>SSH</strong> (Secure Shell) opens a terminal on a distant machine through an <strong>encrypted</strong> connection. It replaced Telnet, which sent everything, passwords included, in clear text.</p>
+<ul>
+<li>The <strong>server</strong> <code>sshd</code> runs on the VM and listens on a port.</li>
+<li>The <strong>client</strong> <code>ssh</code> runs on my host and connects to it.</li>
+</ul>
+<p>What happens during a connection:</p>
+<ol>
+<li><strong>TCP</strong> connection to the server's port.</li>
+<li><strong>Negotiation</strong> of the algorithms.</li>
+<li><strong>Key exchange</strong> (Diffie-Hellman / Curve25519): both sides compute a shared <strong>session key</strong> without ever sending it. Everything after is encrypted with it (symmetric encryption, AES or ChaCha20).</li>
+<li><strong>Server authentication</strong> with its <strong>host key</strong> (<code>/etc/ssh/ssh_host_*_key</code>). The first time, the client shows its fingerprint and stores it in <code>~/.ssh/known_hosts</code>; if it ever changes, the client warns about a possible man-in-the-middle.</li>
+<li><strong>User authentication</strong>, by password (checked by PAM, so by the password policy) or by <strong>public key</strong> (safer, standard in companies).</li>
+<li>The server starts my shell in a pseudo-terminal (<code>pts/0</code>).</li>
+</ol>
+<p>The server configuration is <code>/etc/ssh/sshd_config</code>. On Rocky it first includes <code>/etc/ssh/sshd_config.d/*.conf</code>, and <strong>the first value read for an option wins</strong>. <code>sshd -t</code> checks the syntax; <code>sshd -T</code> prints the configuration actually applied.</p>
+<h3 id="port-4242-and-no-root-login">Port 4242 and no root login</h3>
+<p>An IP address designates a <strong>machine</strong>; a <strong>port</strong> (0–65535) designates a <strong>service</strong> on it. Ports below 1024 are well known: 22 SSH, 80 HTTP, 443 HTTPS.</p>
+<p>Moving SSH from 22 to <strong>4242</strong> removes most of the noise from bots scanning the Internet. It is <strong>not</strong> real security on its own (a port scan finds it in seconds); the real protection comes from the firewall, strong passwords and refusing root.</p>
+<p><strong><code>PermitRootLogin no</code></strong> refuses any SSH login as root, even with the right password. root exists on every machine, so an attacker already knows half of the credentials; without it, they must guess a username <strong>and</strong> its password, then still go through sudo. And every action can be traced to a person.</p>
+<h3 id="selinux-and-the-ssh-port">SELinux and the SSH port</h3>
+<p>Classic Linux permissions (<code>rwx</code>, owner/group/others) are <strong>DAC</strong>: the owner decides, and root bypasses everything. <strong>SELinux</strong> adds <strong>MAC</strong> (mandatory access control): a <strong>policy</strong> applies to every process, root included. An access must pass <strong>both</strong> checks.</p>
+<p>SELinux puts a <strong>label</strong> (context) on every file, process and port, in the form <code>user:role:type:level</code>; the <strong>type</strong> matters most. The policy says, for example, "a process of type <code>sshd_t</code> may listen on ports of type <code>ssh_port_t</code>". Port 4242 does not have that type by default, so changing the port in <code>sshd_config</code> alone makes sshd <strong>fail to start</strong> (<code>Bind to port 4242 failed: Permission denied</code>). This is intended: a compromised sshd cannot open random ports. The fix is to give port 4242 the <code>ssh_port_t</code> type with <strong><code>semanage port</code></strong>.</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Enforcing</strong></td>
+<td>the policy is applied: forbidden actions are blocked and logged</td>
+</tr>
+<tr>
+<td><strong>Permissive</strong></td>
+<td>nothing is blocked, everything that would have been is logged</td>
+</tr>
+<tr>
+<td><strong>Disabled</strong></td>
+<td>SELinux off (forbidden by the subject)</td>
+</tr>
+</tbody>
+</table>
+<p>Denials ("AVC denied") are logged in <code>/var/log/audit/audit.log</code>; <code>ausearch -m avc -ts recent</code> shows the latest ones.</p>
+<h3 id="reaching-the-vm-from-the-host">Reaching the VM from the host</h3>
+<p>In NAT mode the VM (<code>10.0.2.15</code>) is invisible from my PC. A <strong>port forwarding</strong> rule in VirtualBox tells it: "everything arriving on port 4242 of the host goes to port 4242 of the VM". Then <code>ssh &lt;user&gt;@localhost -p 4242</code> works from the host.</p>
+<h3 id="passwords-and-keys">Passwords and keys</h3>
+<p>Password login is allowed by the subject and protected by the policy of step 4. In practice, administrators prefer <strong>keys</strong>:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Password</th>
+<th>Key pair</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>What is sent</td>
+<td>the password itself, inside the encrypted tunnel</td>
+<td>a <strong>signature</strong> proving I hold the private key</td>
+</tr>
+<tr>
+<td>Guessable</td>
+<td>yes, by brute force</td>
+<td>no: thousands of bits of randomness</td>
+</tr>
+<tr>
+<td>If the server is compromised</td>
+<td>the attacker can capture it</td>
+<td>the private key never leaves my PC</td>
+</tr>
+<tr>
+<td>Stored</td>
+<td>in my head</td>
+<td><code>~/.ssh/id_ed25519</code> on the client, public half in <code>~/.ssh/authorized_keys</code> on the server</td>
+</tr>
+</tbody>
+</table>
+<p>With keys, <code>PasswordAuthentication no</code> can then close password login completely. It is not required here, but it is the next step in a real deployment.</p>
+<h3 id="logs-and-sessions">Logs and sessions</h3>
+<p>Every connection, accepted or refused, is recorded:</p>
+<ul>
+<li><code>journalctl -u sshd</code> shows the service's messages: <code>Accepted password for &lt;login&gt; from 10.0.2.2 port …</code> or <code>Failed password</code>.</li>
+<li><code>last</code> lists past logins, <code>lastb</code> (root) the failed ones.</li>
+<li><code>who</code> shows current sessions, each SSH one on a <code>pts/N</code> terminal.</li>
+</ul>
+<p>Those <code>Failed password</code> lines are exactly what fail2ban reads in bonus 3.</p>
+<h3 id="restarting-safely">Restarting safely</h3>
+<p>A wrong line in <code>sshd_config</code> can lock me out of a server with no screen. The safe routine: check the syntax with <code>sshd -t</code>, restart the service, and <strong>keep the current session open</strong> while testing a new connection from a second terminal. If the new connection fails, the old one is still there to fix it. On the VM the console is always a backup, but on a real server it often is not.</p>
+<h3 id="checking-it">Checking it</h3>
+<pre><code>sudo ss -tlnp | grep sshd             # listening on 4242, not 22
+sudo semanage port -l | grep ssh      # ssh_port_t  tcp  4242, 22
+getenforce                            # Enforcing
+sudo sshd -T | grep -Ei 'port|permitroot'
+ssh root@localhost -p 4242            # from the host: refused
+</code></pre>
+<p><code>ss</code> lists listening sockets (<code>-t</code> TCP, <code>-l</code> listening, <code>-n</code> numeric ports, <code>-p</code> owning process), the modern replacement for <code>netstat</code>.</p></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/05-ssh-1.png" alt="sudo ss -tlnp | grep sshd"> --><div class="slot">Screenshot 1<small>images/05-ssh-1.png</small></div><figcaption><code>sudo ss -tlnp | grep sshd</code> · listening on 4242, not 22</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/05-ssh-2.png" alt="sudo semanage port -l | grep ssh"> --><div class="slot">Screenshot 2<small>images/05-ssh-2.png</small></div><figcaption><code>sudo semanage port -l | grep ssh</code> · ssh_port_t  tcp  4242, 22</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/05-ssh-3.png" alt="getenforce"> --><div class="slot">Screenshot 3<small>images/05-ssh-3.png</small></div><figcaption><code>getenforce</code> · Enforcing</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/05-ssh-4.png" alt="sudo sshd -T | grep -Ei &#x27;port|permitroot&#x27;"> --><div class="slot">Screenshot 4<small>images/05-ssh-4.png</small></div><figcaption><code>sudo sshd -T | grep -Ei &#x27;port|permitroot&#x27;</code></figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/05-ssh-5.png" alt="ssh root@localhost -p 4242"> --><div class="slot">Screenshot 5<small>images/05-ssh-5.png</small></div><figcaption><code>ssh root@localhost -p 4242</code> · from the host: refused</figcaption></figure></div></section><div class="pn"><a href="04-passwords.html"><small>← Previous</small>Password policy</a><a class="r" href="06-firewall.html"><small>Next →</small>Firewall</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>

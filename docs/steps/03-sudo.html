@@ -6,9 +6,111 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div><div><div class="lbl">Step 3</div><h1>Strict sudo</h1></div></div>
 <p class="lead">Limited tries, custom message, full input/output logging, TTY.</p>
-<div class="panels">
-<div class="panel"><h2>Key concepts</h2><ul><li>sudoers.d and visudo</li><li>passwd_tries, badpass_message, requiretty, secure_path</li><li>Logs in /var/log/sudo</li></ul></div>
-<div class="panel"><h2>What I did and why</h2><p><span class="todo">TODO</span>Explain your choices in your own words.</p></div>
-<div class="panel"><h2>Problems I ran into</h2><p><span class="todo">TODO</span>The problem, the cause, and how you fixed it.</p></div>
-<div class="panel"><h2>Proof</h2><p><span class="todo">TODO</span>Add a screenshot: <code>&lt;img src="../images/03-sudo.png"&gt;</code></p></div>
-</div><div class="pn"><a href="02-users.html"><small>← Previous</small>Users &amp; groups</a><a class="r" href="04-passwords.html"><small>Next →</small>Password policy</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
+<div class="layout"><nav class="toc"><b>On this page</b><a href="#what-sudo-solves">What sudo solves</a><a href="#how-sudo-decides">How sudo decides</a><a href="#the-sudoers-file">The sudoers file</a><a href="#the-options-required-by-the-subject">The options required by the subject</a><a href="#wheel-sudo-and-rocky">wheel, sudo and Rocky</a><a href="#where-the-traces-go">Where the traces go</a><a href="#classic-traps">Classic traps</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-sudo-solves">What sudo solves</h3>
+<p>Some actions need root rights: installing packages, editing <code>/etc</code>, restarting services. There are two ways to get them:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><code>su -</code></th>
+<th><code>sudo command</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Password asked</td>
+<td>root's</td>
+<td><strong>mine</strong></td>
+</tr>
+<tr>
+<td>Duration</td>
+<td>a whole root shell</td>
+<td>one command</td>
+</tr>
+<tr>
+<td>Who must know root's password</td>
+<td>every admin</td>
+<td>nobody</td>
+</tr>
+<tr>
+<td>Trace</td>
+<td>"someone became root"</td>
+<td><strong>who</strong> ran <strong>what</strong>, <strong>when</strong></td>
+</tr>
+<tr>
+<td>Revoking access</td>
+<td>change root's password for everyone</td>
+<td>remove the user from the group</td>
+</tr>
+</tbody>
+</table>
+<p>sudo applies <strong>least privilege</strong> (root rights only for the command that needs them) and <strong>traceability</strong> (every action belongs to a person).</p>
+<h3 id="how-sudo-decides">How sudo decides</h3>
+<p><code>sudo</code> is owned by root and has the <strong>setuid</strong> bit (<code>-rwsr-xr-x</code>): it runs with root's rights even when a normal user starts it. Then it reads its rules, checks whether my user or one of my groups is allowed to run the command, asks for <strong>my</strong> password through PAM, and runs the command as root while writing a log line. After a correct password, it does not ask again for 5 minutes (<code>sudo -k</code> forgets it).</p>
+<h3 id="the-sudoers-file">The sudoers file</h3>
+<ul>
+<li><code>/etc/sudoers</code> is the main file. At its end, <code>#includedir /etc/sudoers.d</code> loads every file of that folder (the <code>#</code> here is a directive, not a comment).</li>
+<li>Custom rules go in a file under <code>/etc/sudoers.d/</code>: package updates may replace <code>/etc/sudoers</code>, but never touch my own file.</li>
+<li>One syntax error breaks sudo <strong>for everyone</strong>. <strong><code>visudo</code></strong> edits a copy, checks the syntax before saving, and refuses a broken file. <code>visudo -c</code> checks all files.</li>
+<li>Files in <code>sudoers.d</code> must have mode <code>0440</code>, otherwise sudo ignores them.</li>
+</ul>
+<p>A rule reads like this: <code>%sudo ALL=(ALL:ALL) ALL</code> means "members of the group <strong>sudo</strong> (<code>%</code> = group), on any host, may run any command as any user and group".</p>
+<h3 id="the-options-required-by-the-subject">The options required by the subject</h3>
+<p>All requirements are <code>Defaults</code> options, which change sudo's behaviour:</p>
+<ul>
+<li><strong>passwd_tries</strong>: number of attempts before sudo gives up (3). Slows down someone guessing a password on an open session.</li>
+<li><strong>badpass_message</strong>: custom text shown after a wrong password.</li>
+<li><strong>logfile</strong>: one line per command (date, user, terminal, directory, target user, command), kept in <code>/var/log/sudo/</code>.</li>
+<li><strong>log_input / log_output</strong>: records everything typed and displayed during the command, like a camera. Sessions can be replayed with <code>sudoreplay</code>.</li>
+<li><strong>iolog_dir</strong>: where those recordings are stored (<code>/var/log/sudo</code>), on the separate <code>/var/log</code> volume so they cannot fill <code>/</code>.</li>
+<li><strong>requiretty</strong>: sudo only works from a real terminal (TTY). A script run by cron or a compromised web service cannot use sudo silently.</li>
+<li><strong>secure_path</strong>: replaces the user's <code>PATH</code> with a fixed list of safe folders, so sudo never runs a fake program placed early in the user's PATH.</li>
+</ul>
+<h3 id="wheel-sudo-and-rocky">wheel, sudo and Rocky</h3>
+<p>On Rocky, <code>/etc/sudoers</code> already contains <code>%wheel ALL=(ALL) ALL</code>: members of <strong>wheel</strong> are administrators out of the box. The subject speaks of a <strong>sudo</strong> group, the Debian name. Two clean options exist: create a <code>sudo</code> group and give it its own rule in <code>sudoers.d</code>, or rely on wheel and explain why. Either way, the important idea is the same: <strong>rights are given to a group</strong>, and becoming an administrator is just joining it.</p>
+<h3 id="where-the-traces-go">Where the traces go</h3>
+<p>sudo leaves three kinds of traces, each useful for something different:</p>
+<table>
+<thead>
+<tr>
+<th>Trace</th>
+<th>Where</th>
+<th>Answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>system log</td>
+<td>the journal (<code>journalctl _COMM=sudo</code>) and <code>/var/log/secure</code></td>
+<td>who used sudo, successfully or not</td>
+</tr>
+<tr>
+<td><code>logfile</code></td>
+<td><code>/var/log/sudo/sudo.log</code> (path I choose)</td>
+<td>one readable line per command</td>
+</tr>
+<tr>
+<td>I/O logs</td>
+<td><code>/var/log/sudo/</code> sub-folders, one per session</td>
+<td>exactly what was typed and displayed</td>
+</tr>
+</tbody>
+</table>
+<p><code>sudoreplay -l</code> lists the recorded sessions, and <code>sudoreplay &lt;id&gt;</code> replays one like a video. Those logs are readable by root only: a normal user cannot erase their own tracks.</p>
+<h3 id="classic-traps">Classic traps</h3>
+<ul>
+<li><strong>Editing <code>/etc/sudoers</code> with a normal editor</strong>: one typo and nobody can use sudo any more. Always <code>visudo</code>, or <code>visudo -f /etc/sudoers.d/&lt;file&gt;</code>.</li>
+<li><strong>Wrong mode on the file</strong>: sudo ignores a file that others can write to. Mode <code>0440</code>, owner root.</li>
+<li><strong>A dot or a <code>~</code> in the file name</strong>: files in <code>sudoers.d</code> whose names contain a <code>.</code> or end with <code>~</code> are skipped (that is how editor backup files are ignored).</li>
+<li><strong><code>requiretty</code> and scripts</strong>: cron jobs have no terminal, so they cannot use sudo. That is the goal, and why the monitoring job of step 7 runs directly in root's crontab.</li>
+<li><strong><code>NOPASSWD</code></strong>: removes the password prompt. Convenient, but it turns any stolen session into root. Not used here.</li>
+</ul>
+<h3 id="checking-it">Checking it</h3>
+<pre><code>sudo -l                          # what my user may run
+sudo visudo -c                   # syntax of every sudoers file
+sudo ls -l /etc/sudoers.d/       # owner root, mode 0440
+sudo tail /var/log/sudo/sudo.log # one line per command
+sudo sudoreplay -l               # recorded sessions
+</code></pre>
+<p>A wrong password three times in a row shows the custom message and then gives up, which is the quickest way to see <code>passwd_tries</code> and <code>badpass_message</code> working.</p></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/03-sudo-1.png" alt="sudo -l"> --><div class="slot">Screenshot 1<small>images/03-sudo-1.png</small></div><figcaption><code>sudo -l</code> · what my user may run</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/03-sudo-2.png" alt="sudo visudo -c"> --><div class="slot">Screenshot 2<small>images/03-sudo-2.png</small></div><figcaption><code>sudo visudo -c</code> · syntax of every sudoers file</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/03-sudo-3.png" alt="sudo ls -l /etc/sudoers.d/"> --><div class="slot">Screenshot 3<small>images/03-sudo-3.png</small></div><figcaption><code>sudo ls -l /etc/sudoers.d/</code> · owner root, mode 0440</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/03-sudo-4.png" alt="sudo tail /var/log/sudo/sudo.log"> --><div class="slot">Screenshot 4<small>images/03-sudo-4.png</small></div><figcaption><code>sudo tail /var/log/sudo/sudo.log</code> · one line per command</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/03-sudo-5.png" alt="sudo sudoreplay -l"> --><div class="slot">Screenshot 5<small>images/03-sudo-5.png</small></div><figcaption><code>sudo sudoreplay -l</code> · recorded sessions</figcaption></figure></div></section><div class="pn"><a href="02-users.html"><small>← Previous</small>Users &amp; groups</a><a class="r" href="04-passwords.html"><small>Next →</small>Password policy</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script></body></html>
