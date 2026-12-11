@@ -87,3 +87,4 @@ html[lang="fr"] [data-l="en"],html:not([lang="fr"]) [data-l="fr"]{display:none}
 .step figcaption b.st{display:block;font-size:18px;color:var(--ink);margin:4px 0 8px}
 .step figcaption p{margin:0;font-size:16px;line-height:1.6;color:var(--text,#334155)}
 @media(max-width:900px){.step{grid-template-columns:1fr}}
+.status.done{color:#15803d;background:#dcfce7}

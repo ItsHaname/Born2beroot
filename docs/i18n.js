@@ -18,6 +18,7 @@
     "Mandatory part": "Partie obligatoire",
     "Eight steps to build and lock down the machine.": "Huit étapes pour construire et verrouiller la machine.",
     "To do": "À faire",
+    "Done": "Terminé",
     "VM & installation": "VM et installation",
     "Rocky Linux in VirtualBox, LUKS encryption and LVM partitions.": "Rocky Linux dans VirtualBox, chiffrement LUKS et partitions LVM.",
     "Read more →": "Lire la suite →",
