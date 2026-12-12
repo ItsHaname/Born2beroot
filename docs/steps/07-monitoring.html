@@ -6,328 +6,880 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div><div><div class="lbl">Step 7</div><h1>Monitoring</h1></div></div>
 <p class="lead">A bash script broadcast to every terminal every 10 minutes.</p>
-<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#the-goal">The goal</a><a href="#bash-building-blocks">Bash building blocks</a><a href="#where-each-value-comes-from">Where each value comes from</a><a href="#wall-and-cron">wall and cron</a><a href="#physical-and-virtual-processors">Physical and virtual processors</a><a href="#memory-disk-and-load-read-correctly">Memory, disk and load, read correctly</a><a href="#how-cron-runs-a-job">How cron runs a job</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="the-goal">The goal</h3>
-<p>An administrator must see at a glance whether the server is healthy. The task is a <strong>Bash</strong> script that displays, every 10 minutes, on every open terminal: architecture and kernel, physical and virtual CPUs, RAM and disk usage, CPU load, last boot, whether LVM is used, active TCP connections, logged-in users, IPv4 and MAC addresses, and the number of sudo commands. It must never print an error.</p>
-<h3 id="bash-building-blocks">Bash building blocks</h3>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#what-the-subject-asks">What the subject asks</a><a href="#the-big-picture-who-does-what">The big picture: who does what</a><a href="#the-5-bash-notions">The 5 bash notions</a><a href="#where-each-value-comes-from">Where each value comes from</a><a href="#every-command-in-the-script">Every command in the script</a><a href="#the-full-script">The full script</a><a href="#cron-when-to-run-the-script">cron: when to run the script</a><a href="#stopping-the-script-without-modifying-it">Stopping the script without modifying it</a><a href="#wall-and-terminals">wall and terminals</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-the-subject-asks">What the subject asks</h3>
+<p>Write a <strong>bash</strong> script called <code>monitoring.sh</code>. It displays 12 pieces of information about the server:</p>
 <ul>
-<li>The <strong>shebang</strong> <code>#!/bin/bash</code> tells the system which interpreter reads the file.</li>
-<li><code>$( … )</code> runs a command and stores its output in a variable.</li>
-<li>The <strong>pipe</strong> <code>|</code> sends the output of one command into the next: small tools that each do one thing, combined.</li>
-<li>Text tools: <code>grep</code> (keep matching lines), <code>wc</code> (count), <code>sort -u</code> (unique), <code>awk</code> (split a line into columns and compute), <code>cut</code>, <code>tr</code>.</li>
-<li><code>2&gt;/dev/null</code> sends error messages (output 2) to a file that discards everything.</li>
-<li><code>chmod +x</code> makes the script executable.</li>
+<li><strong>at startup</strong>, then <strong>every 10 minutes</strong>;</li>
+<li><strong>on every open terminal</strong>;</li>
+<li><strong>with no error at all</strong>.</li>
 </ul>
-<h3 id="where-each-value-comes-from">Where each value comes from</h3>
-<p>Most values come from <strong><code>/proc</code></strong>, which is not on the disk: it is a window on the kernel. Reading <code>/proc/cpuinfo</code> or <code>/proc/meminfo</code> asks the kernel for its current state; tools like <code>free</code>, <code>top</code> and <code>uptime</code> simply format it.</p>
+<p>I must also be able to explain it and <strong>stop it without modifying it</strong>.</p>
+<p>My rule: the script uses only <strong>simple</strong> commands, so I can explain every line.</p>
+<ul>
+<li><strong>5 bash notions</strong>: variable, <code>$( )</code>, pipe <code>|</code>, arithmetic <code>$(( ))</code>, <code>if</code>.</li>
+<li><strong><code>awk</code> in one form only</strong>: <code>awk '{print $3}'</code> = "take column 3".</li>
+<li><strong>Whole-number percentages</strong> (17% instead of 17.62%).</li>
+<li>No <code>sed</code>, no <code>printf</code>, no loops, no complicated patterns.</li>
+</ul>
+<h3 id="the-big-picture-who-does-what">The big picture: who does what</h3>
+<p>Three pieces, each with one job.</p>
+<pre><code>1. monitoring.sh  →  gathers the 12 values into a text
+2. wall           →  shows that text on every open terminal
+3. cron           →  runs the script at startup and every 10 minutes
+</code></pre>
+<p><strong>Example: it is 18:40 on my VM.</strong></p>
+<pre><code>cron (crond service)          monitoring.sh                 wall
+  |                                |                          |
+  | 18:40 → time to run            |                          |
+  | ---- starts the script -----&gt;  |                          |
+  |                                | reads the kernel, RAM,   |
+  |                                | disk, network…           |
+  |                                | builds the text          |
+  |                                | ---- sends the text ---&gt; |
+  |                                |                          | writes the text on
+  |                                |                          | tty1, my SSH session,
+  |                                |                          | every open terminal
+  | 18:50 → again                  |                          |
+</code></pre>
+<ol>
+<li><strong>cron</strong> is a service (the <code>crond</code> daemon, started by systemd). It checks the time every minute. When the time matches a line of its list, it runs the command.</li>
+<li><strong>monitoring.sh</strong> is a plain text file of bash commands, read top to bottom. It reads system information and builds the message.</li>
+<li>
+<p><strong>wall</strong> means <em>write all</em>. It writes a message on <strong>every</strong> terminal where someone is logged in. It is what prints "Broadcast message from root@…".</p>
+</li>
+<li>
+<p><strong>The script</strong> gathers the information.</p>
+</li>
+<li><strong>wall</strong> shows it everywhere.</li>
+<li><strong>cron</strong> decides when.</li>
+</ol>
+<h3 id="the-5-bash-notions">The 5 bash notions</h3>
+<p>One example from start to finish: <strong>counting the vCPUs.</strong></p>
+<p><strong>1. A command and its output</strong></p>
+<pre><code>grep -c processor /proc/cpuinfo
+</code></pre>
+<p><code>/proc/cpuinfo</code> holds one entry per processor. <code>grep -c processor</code> <strong>counts</strong> the lines containing "processor". Output: <code>1</code>.</p>
+<p><strong>2. <code>$( )</code>: capture a command's output</strong></p>
+<pre><code>$(grep -c processor /proc/cpuinfo)
+</code></pre>
+<p>bash runs the command, then replaces the whole <code>$( )</code> block with what it printed: <code>1</code>.</p>
+<p><strong>3. A variable: keep a value under a name</strong></p>
+<pre><code>vcpu=$(grep -c processor /proc/cpuinfo)
+</code></pre>
+<p>Now <code>vcpu</code> holds <code>1</code>. To read it, write <code>$vcpu</code>. ⚠️ <strong>No spaces</strong> around <code>=</code>.</p>
+<p><strong>4. The pipe <code>|</code>: the left output becomes the right input</strong></p>
+<p>Example: used RAM.</p>
+<pre><code>free -m                                 → prints a memory table
+free -m | grep Mem                      → keeps only the &quot;Mem:&quot; line
+free -m | grep Mem | awk '{print $3}'   → keeps column 3 of that line
+</code></pre>
+<p>Step by step:</p>
+<pre><code>free -m              Mem:   1771   312   1200 ...
+                     col1   col2   col3   col4
+grep Mem         →   Mem:   1771   312   1200 ...
+awk '{print $3}' →   312
+</code></pre>
+<p>Each <code>|</code> passes the result to the next command, like a chain.</p>
+<p><strong>5. <code>$(( ))</code>: whole-number arithmetic</strong></p>
+<pre><code>used=312
+total=1771
+pct=$((used * 100 / total))     → 17
+</code></pre>
+<p>bash drops decimals: 17.62 becomes 17.</p>
+<p><strong>6. <code>if</code>: choose with a condition</strong></p>
+<p>Example: is LVM used?</p>
+<pre><code>lvm=$(lsblk | grep -c lvm)
+if [ $lvm -gt 0 ]; then
+    lvm_use=&quot;yes&quot;
+else
+    lvm_use=&quot;no&quot;
+fi
+</code></pre>
+<p><code>lsblk | grep -c lvm</code> counts the lines containing "lvm" (on my VM: 7, my LVM volumes). <code>-gt</code> means <em>greater than</em>. Greater than 0 → <code>yes</code>, otherwise → <code>no</code>.</p>
 <table>
 <thead>
 <tr>
-<th>Information</th>
-<th>Source</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Architecture, kernel</td>
-<td><code>uname -a</code></td>
-</tr>
-<tr>
-<td>Physical CPUs</td>
-<td>unique <code>physical id</code> values in <code>/proc/cpuinfo</code> (one per chip/socket)</td>
-</tr>
-<tr>
-<td>Virtual CPUs</td>
-<td><code>processor</code> entries in <code>/proc/cpuinfo</code>, or <code>nproc</code> (cores × threads)</td>
-</tr>
-<tr>
-<td>RAM</td>
-<td><code>free -m</code>: used / total</td>
-</tr>
-<tr>
-<td>Disk</td>
-<td><code>df</code> over the mounted file systems, excluding RAM-based <code>tmpfs</code></td>
-</tr>
-<tr>
-<td>CPU load</td>
-<td><code>top -bn1</code>: 100 − idle</td>
-</tr>
-<tr>
-<td>Last boot</td>
-<td><code>who -b</code></td>
-</tr>
-<tr>
-<td>LVM</td>
-<td><code>lsblk</code> shows volumes of type <code>lvm</code></td>
-</tr>
-<tr>
-<td>TCP connections</td>
-<td><code>ss -ta state established</code> (<code>ss</code> replaced netstat)</td>
-</tr>
-<tr>
-<td>Logged-in users</td>
-<td><code>users</code> or <code>who</code></td>
-</tr>
-<tr>
-<td>IPv4 / MAC</td>
-<td><code>hostname -I</code> / <code>ip link</code> (<code>link/ether</code>)</td>
-</tr>
-<tr>
-<td>sudo commands</td>
-<td>lines in the sudo log from step 3</td>
-</tr>
-</tbody>
-</table>
-<p>The <strong>IPv4 address</strong> identifies the machine across networks; the <strong>MAC address</strong> is the physical address of the network card (6 bytes, <code>08:00:27:…</code> is VirtualBox's prefix), used on the local network.</p>
-<h3 id="wall-and-cron">wall and cron</h3>
-<p><strong><code>wall</code></strong> (write all) sends a message to every open terminal: the VM console and each SSH session.</p>
-<p><strong>cron</strong> is the Linux task scheduler. The <code>crond</code> service wakes up every minute, reads the task tables (<code>crontab -e</code> to edit, <code>crontab -l</code> to list) and runs the jobs whose time matches. A line has five time fields, then the command:</p>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Values</th>
-<th>Every 10 minutes</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>minute</td>
-<td>0–59</td>
-<td><code>*/10</code></td>
-</tr>
-<tr>
-<td>hour</td>
-<td>0–23</td>
-<td><code>*</code></td>
-</tr>
-<tr>
-<td>day of month</td>
-<td>1–31</td>
-<td><code>*</code></td>
-</tr>
-<tr>
-<td>month</td>
-<td>1–12</td>
-<td><code>*</code></td>
-</tr>
-<tr>
-<td>day of week</td>
-<td>0–7</td>
-<td><code>*</code></td>
-</tr>
-</tbody>
-</table>
-<p>The job runs in <strong>root's</strong> crontab (the sudo log is readable by root only) with an <strong>absolute path</strong>, because cron's <code>PATH</code> is minimal. <code>*/10</code> follows the clock (xx:00, xx:10…), not the boot time. To stop the broadcast without touching the script: comment the cron line, or stop the <code>crond</code> service.</p>
-<h3 id="physical-and-virtual-processors">Physical and virtual processors</h3>
-<p>The two CPU lines are often confused:</p>
-<table>
-<thead>
-<tr>
-<th>Term</th>
+<th>Notion</th>
+<th>Syntax</th>
 <th>Meaning</th>
-<th>Where to read it</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>Physical processor</strong> (socket)</td>
-<td>a real chip plugged into the motherboard</td>
-<td>distinct <code>physical id</code> values</td>
+<td>command output</td>
+<td><code>$(command)</code></td>
+<td>replaced by what the command prints</td>
 </tr>
 <tr>
-<td><strong>Core</strong></td>
-<td>an independent computing unit inside the chip</td>
-<td><code>cpu cores</code></td>
+<td>variable</td>
+<td><code>name=value</code>, then <code>$name</code></td>
+<td>keep a value</td>
 </tr>
 <tr>
-<td><strong>Thread</strong> (hyper-threading)</td>
-<td>a core that runs two instruction streams</td>
-<td><code>siblings</code></td>
+<td>pipe</td>
+<td><code>cmd1 &#124; cmd2</code></td>
+<td>cmd1's output goes into cmd2</td>
 </tr>
 <tr>
-<td><strong>vCPU</strong></td>
-<td>what the OS can schedule on: sockets × cores × threads</td>
-<td>count of <code>processor</code> lines</td>
+<td>arithmetic</td>
+<td><code>$((a * 100 / b))</code></td>
+<td>whole-number calculation</td>
+</tr>
+<tr>
+<td>condition</td>
+<td><code>if [ ... ]; then ... else ... fi</code></td>
+<td>choose between two answers</td>
 </tr>
 </tbody>
 </table>
-<p>Inside VirtualBox, each vCPU given to the VM appears as a processor; <code>lscpu</code> summarises everything in one table.</p>
-<h3 id="memory-disk-and-load-read-correctly">Memory, disk and load, read correctly</h3>
-<ul>
-<li><strong>RAM</strong>: <code>free</code> shows <code>total</code>, <code>used</code>, <code>free</code> and <code>available</code>. Linux uses idle memory as a disk <strong>cache</strong>, so "free" looks low even on a quiet machine; <code>available</code> is the honest number.</li>
-<li><strong>Disk</strong>: <code>df</code> reports each mounted file system. Summing them gives total usage; RAM-based <code>tmpfs</code> and <code>devtmpfs</code> must be excluded or they inflate the numbers.</li>
-<li><strong>CPU load</strong>: <code>top</code> reports the share of time the CPU was idle (<code>id</code>); usage is <code>100 − idle</code>. The <strong>load average</strong> printed by <code>uptime</code> is different: the average number of processes waiting for the CPU over 1, 5 and 15 minutes.</li>
-</ul>
-<h3 id="how-cron-runs-a-job">How cron runs a job</h3>
-<p>At the matching minute, <code>crond</code> starts the command in a very bare environment: a short <code>PATH</code>, no terminal, the user's home as working directory. Its output is mailed to the user or discarded. That is why the script uses full paths or a defined <code>PATH</code>, never relies on interactive settings, and sends its result through <code>wall</code> instead of printing to a screen that does not exist.</p>
-<p><code>systemd</code> timers are the modern alternative to cron (they log to the journal and can catch up missed runs), but the subject asks for cron, and <code>crond</code> is installed and enabled on Rocky by default.</p>
-<h3 id="checking-it">Checking it</h3>
-<pre><code>sudo crontab -l                      # the */10 line, absolute path
-systemctl is-active crond            # active
-sudo bash &lt;path-to-script&gt;           # runs once: no error line
-journalctl -u crond --since today    # each run is logged
+<h3 id="where-each-value-comes-from">Where each value comes from</h3>
+<p>One line per value. Each line stores its result in a variable.</p>
+<p><strong>1. Architecture</strong></p>
+<pre><code>arch=$(uname -a)
 </code></pre>
-<p>Running the script by hand with <code>bash -x</code> prints every command as it executes, the fastest way to find which line produces an unexpected value.</p></article></div>
-<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#the-goal-fr">L'objectif</a><a href="#bash-building-blocks-fr">Les briques de Bash</a><a href="#where-each-value-comes-from-fr">D'où vient chaque valeur</a><a href="#wall-and-cron-fr">wall et cron</a><a href="#physical-and-virtual-processors-fr">Processeurs physiques et virtuels</a><a href="#memory-disk-and-load-read-correctly-fr">Bien lire mémoire, disque et charge</a><a href="#how-cron-runs-a-job-fr">Comment cron lance une tâche</a><a href="#checking-it-fr">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="the-goal-fr">L'objectif</h3>
-<p>Un administrateur doit voir d'un coup d'œil si le serveur va bien. La tâche est un script <strong>Bash</strong> qui affiche, toutes les 10 minutes, sur tous les terminaux ouverts : l'architecture et le noyau, les processeurs physiques et virtuels, l'utilisation de la RAM et du disque, la charge du processeur, le dernier démarrage, si LVM est utilisé, les connexions TCP actives, les utilisateurs connectés, les adresses IPv4 et MAC, et le nombre de commandes sudo. Il ne doit jamais afficher d'erreur.</p>
-<h3 id="bash-building-blocks-fr">Les briques de Bash</h3>
-<ul>
-<li>Le <strong>shebang</strong> <code>#!/bin/bash</code> indique au système quel interpréteur lit le fichier.</li>
-<li><code>$( … )</code> lance une commande et range sa sortie dans une variable.</li>
-<li>Le <strong>pipe</strong> <code>|</code> envoie la sortie d'une commande dans la suivante : de petits outils qui font chacun une seule chose, combinés.</li>
-<li>Outils de texte : <code>grep</code> (garder les lignes qui correspondent), <code>wc</code> (compter), <code>sort -u</code> (dédoublonner), <code>awk</code> (découper une ligne en colonnes et calculer), <code>cut</code>, <code>tr</code>.</li>
-<li><code>2&gt;/dev/null</code> envoie les messages d'erreur (sortie 2) vers un fichier qui jette tout.</li>
-<li><code>chmod +x</code> rend le script exécutable.</li>
-</ul>
-<h3 id="where-each-value-comes-from-fr">D'où vient chaque valeur</h3>
-<p>La plupart des valeurs viennent de <strong><code>/proc</code></strong>, qui n'est pas sur le disque : c'est une fenêtre sur le noyau. Lire <code>/proc/cpuinfo</code> ou <code>/proc/meminfo</code> demande au noyau son état actuel ; des outils comme <code>free</code>, <code>top</code> et <code>uptime</code> ne font que le mettre en forme.</p>
-<table>
-<thead>
-<tr>
-<th>Information</th>
-<th>Source</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Architecture, noyau</td>
-<td><code>uname -a</code></td>
-</tr>
-<tr>
-<td>Processeurs physiques</td>
-<td>valeurs uniques de <code>physical id</code> dans <code>/proc/cpuinfo</code> (une par puce/socket)</td>
-</tr>
-<tr>
-<td>Processeurs virtuels</td>
-<td>entrées <code>processor</code> dans <code>/proc/cpuinfo</code>, ou <code>nproc</code> (cœurs × threads)</td>
-</tr>
-<tr>
-<td>RAM</td>
-<td><code>free -m</code> : utilisée / totale</td>
-</tr>
-<tr>
-<td>Disque</td>
-<td><code>df</code> sur les systèmes de fichiers montés, sans les <code>tmpfs</code> qui sont en RAM</td>
-</tr>
-<tr>
-<td>Charge du processeur</td>
-<td><code>top -bn1</code> : 100 − inactivité</td>
-</tr>
-<tr>
-<td>Dernier démarrage</td>
-<td><code>who -b</code></td>
-</tr>
-<tr>
-<td>LVM</td>
-<td><code>lsblk</code> montre des volumes de type <code>lvm</code></td>
-</tr>
-<tr>
-<td>Connexions TCP</td>
-<td><code>ss -ta state established</code> (<code>ss</code> a remplacé netstat)</td>
-</tr>
-<tr>
-<td>Utilisateurs connectés</td>
-<td><code>users</code> ou <code>who</code></td>
-</tr>
-<tr>
-<td>IPv4 / MAC</td>
-<td><code>hostname -I</code> / <code>ip link</code> (<code>link/ether</code>)</td>
-</tr>
-<tr>
-<td>Commandes sudo</td>
-<td>lignes du journal sudo de l'étape 3</td>
-</tr>
-</tbody>
-</table>
-<p>L'<strong>adresse IPv4</strong> identifie la machine d'un réseau à l'autre ; l'<strong>adresse MAC</strong> est l'adresse physique de la carte réseau (6 octets, <code>08:00:27:…</code> est le préfixe de VirtualBox), utilisée sur le réseau local.</p>
-<h3 id="wall-and-cron-fr">wall et cron</h3>
-<p><strong><code>wall</code></strong> (write all) envoie un message à tous les terminaux ouverts : la console de la VM et chaque session SSH.</p>
-<p><strong>cron</strong> est le planificateur de tâches de Linux. Le service <code>crond</code> se réveille chaque minute, lit les tables de tâches (<code>crontab -e</code> pour modifier, <code>crontab -l</code> pour lister) et lance les tâches dont l'heure correspond. Une ligne a cinq champs de temps, puis la commande :</p>
-<table>
-<thead>
-<tr>
-<th>Champ</th>
-<th>Valeurs</th>
-<th>Toutes les 10 minutes</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>minute</td>
-<td>0–59</td>
-<td><code>*/10</code></td>
-</tr>
-<tr>
-<td>heure</td>
-<td>0–23</td>
-<td><code>*</code></td>
-</tr>
-<tr>
-<td>jour du mois</td>
-<td>1–31</td>
-<td><code>*</code></td>
-</tr>
-<tr>
-<td>mois</td>
-<td>1–12</td>
-<td><code>*</code></td>
-</tr>
-<tr>
-<td>jour de la semaine</td>
-<td>0–7</td>
-<td><code>*</code></td>
-</tr>
-</tbody>
-</table>
-<p>La tâche tourne dans la crontab de <strong>root</strong> (le journal sudo n'est lisible que par root) avec un <strong>chemin absolu</strong>, car le <code>PATH</code> de cron est minimal. <code>*/10</code> suit l'horloge (xx:00, xx:10…), pas l'heure de démarrage. Pour arrêter l'affichage sans toucher au script : commenter la ligne cron, ou arrêter le service <code>crond</code>.</p>
-<h3 id="physical-and-virtual-processors-fr">Processeurs physiques et virtuels</h3>
-<p>Les deux lignes sur le processeur sont souvent confondues :</p>
-<table>
-<thead>
-<tr>
-<th>Terme</th>
-<th>Signification</th>
-<th>Où le lire</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>Processeur physique</strong> (socket)</td>
-<td>une vraie puce branchée sur la carte mère</td>
-<td>valeurs distinctes de <code>physical id</code></td>
-</tr>
-<tr>
-<td><strong>Cœur</strong></td>
-<td>une unité de calcul indépendante dans la puce</td>
-<td><code>cpu cores</code></td>
-</tr>
-<tr>
-<td><strong>Thread</strong> (hyper-threading)</td>
-<td>un cœur qui exécute deux flux d'instructions</td>
-<td><code>siblings</code></td>
-</tr>
-<tr>
-<td><strong>vCPU</strong></td>
-<td>ce sur quoi le système peut répartir le travail : sockets × cœurs × threads</td>
-<td>nombre de lignes <code>processor</code></td>
-</tr>
-</tbody>
-</table>
-<p>Dans VirtualBox, chaque vCPU donné à la VM apparaît comme un processeur ; <code>lscpu</code> résume tout dans un seul tableau.</p>
-<h3 id="memory-disk-and-load-read-correctly-fr">Bien lire mémoire, disque et charge</h3>
-<ul>
-<li><strong>RAM</strong> : <code>free</code> affiche <code>total</code>, <code>used</code>, <code>free</code> et <code>available</code>. Linux utilise la mémoire inoccupée comme <strong>cache</strong> du disque, donc « free » paraît faible même sur une machine calme ; <code>available</code> est le chiffre honnête.</li>
-<li><strong>Disque</strong> : <code>df</code> donne chaque système de fichiers monté. Leur somme donne l'utilisation totale ; il faut exclure <code>tmpfs</code> et <code>devtmpfs</code>, qui sont en RAM, sinon ils gonflent les chiffres.</li>
-<li><strong>Charge du processeur</strong> : <code>top</code> donne la part du temps où le processeur était inactif (<code>id</code>) ; l'utilisation vaut <code>100 − inactivité</code>. La <strong>charge moyenne</strong> (load average) affichée par <code>uptime</code> est autre chose : le nombre moyen de processus qui attendent le processeur sur 1, 5 et 15 minutes.</li>
-</ul>
-<h3 id="how-cron-runs-a-job-fr">Comment cron lance une tâche</h3>
-<p>À la minute prévue, <code>crond</code> lance la commande dans un environnement très dépouillé : un <code>PATH</code> court, pas de terminal, le dossier personnel de l'utilisateur comme dossier de travail. Sa sortie est envoyée par mail à l'utilisateur ou jetée. C'est pourquoi le script utilise des chemins complets ou un <code>PATH</code> défini, ne compte jamais sur des réglages interactifs, et envoie son résultat via <code>wall</code> au lieu de l'afficher sur un écran qui n'existe pas.</p>
-<p>Les timers de <code>systemd</code> sont l'alternative moderne à cron (ils journalisent dans le journal et peuvent rattraper les exécutions manquées), mais le sujet demande cron, et <code>crond</code> est installé et activé par défaut sur Rocky.</p>
-<h3 id="checking-it-fr">Vérification</h3>
-<pre><code>sudo crontab -l                      # la ligne */10, chemin absolu
-systemctl is-active crond            # active
-sudo bash &lt;chemin-du-script&gt;         # s'exécute une fois : aucune ligne d'erreur
-journalctl -u crond --since today    # chaque exécution est journalisée
+<p><code>uname</code> prints system information. <code>-a</code> (<em>all</em>): everything, i.e. host name, kernel version and architecture (<code>x86_64</code>).</p>
+<p><strong>2. Physical CPU</strong></p>
+<pre><code>pcpu=$(lscpu | grep &quot;Socket(s)&quot; | awk '{print $2}')
 </code></pre>
-<p>Lancer le script à la main avec <code>bash -x</code> affiche chaque commande au moment où elle s'exécute : le moyen le plus rapide de trouver quelle ligne produit une valeur inattendue.</p></article></div>
-<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/07-monitoring-1.png" alt="sudo crontab -l"> --><div class="slot">Screenshot 1<small>images/07-monitoring-1.png</small></div><figcaption><code>sudo crontab -l</code> · the */10 line, absolute path</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/07-monitoring-2.png" alt="systemctl is-active crond"> --><div class="slot">Screenshot 2<small>images/07-monitoring-2.png</small></div><figcaption><code>systemctl is-active crond</code> · active</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/07-monitoring-3.png" alt="sudo bash &lt;path-to-script&gt;"> --><div class="slot">Screenshot 3<small>images/07-monitoring-3.png</small></div><figcaption><code>sudo bash &lt;path-to-script&gt;</code> · runs once: no error line</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/07-monitoring-4.png" alt="journalctl -u crond --since today"> --><div class="slot">Screenshot 4<small>images/07-monitoring-4.png</small></div><figcaption><code>journalctl -u crond --since today</code> · each run is logged</figcaption></figure></div></section><div class="pn"><a href="06-firewall.html"><small>← Previous</small>Firewall</a><a class="r" href="08-submission.html"><small>Next →</small>Submission</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
+<p><code>lscpu</code> prints the processor sheet. <code>grep "Socket(s)"</code> keeps the line <code>Socket(s):  1</code>; a socket is the slot of a physical processor. <code>awk '{print $2}'</code> keeps column 2: <code>1</code>.</p>
+<p><strong>3. vCPU</strong></p>
+<pre><code>vcpu=$(grep -c processor /proc/cpuinfo)
+</code></pre>
+<p><code>/proc/cpuinfo</code> holds one entry per virtual processor. <code>grep -c</code> counts the "processor" lines.</p>
+<p><strong>4. RAM</strong></p>
+<pre><code>ram_used=$(free -m | grep Mem | awk '{print $3}')
+ram_total=$(free -m | grep Mem | awk '{print $2}')
+ram_pct=$((ram_used * 100 / ram_total))
+</code></pre>
+<p><code>free -m</code> prints memory in MB. On the <code>Mem</code> line, column 2 is the total and column 3 the used part. Then the percentage is computed.</p>
+<p><strong>5. Disk</strong></p>
+<pre><code>disk_used=$(df -m --total | grep total | awk '{print $3}')
+disk_total=$(df -m --total | grep total | awk '{print $2}')
+disk_pct=$(df -m --total | grep total | awk '{print $5}')
+</code></pre>
+<p><code>df</code> prints disk space. <code>-m</code> gives sizes in MB, and <code>--total</code> adds a final <code>total</code> line that sums everything. On that line, column 2 is the size, column 3 the used part, and column 5 the percentage already computed by <code>df</code>.</p>
+<p><strong>6. CPU load</strong></p>
+<pre><code>idle=$(vmstat 1 2 | tail -1 | awk '{print $15}')
+cpu=$((100 - idle))
+</code></pre>
+<p><code>vmstat 1 2</code> measures the CPU twice, 1 second apart. <code>tail -1</code> keeps the last line, the real measurement. Column 15 (<code>id</code>, <em>idle</em>) is the percentage of time the CPU <strong>does nothing</strong>. So usage = 100 − idle.</p>
+<p><strong>7. Last boot</strong></p>
+<pre><code>boot=$(uptime -s)
+</code></pre>
+<p><code>uptime -s</code> (<em>since</em>) prints the boot date and time directly: <code>2026-12-12 16:02:11</code>. Why not <code>who -b</code>? Its format depends on the system language: run by cron, it can print <code>Dec 12 16:02</code> instead of a numeric date.</p>
+<p><strong>8. LVM</strong></p>
+<pre><code>lvm=$(lsblk | grep -c lvm)
+if [ $lvm -gt 0 ]; then lvm_use=&quot;yes&quot;; else lvm_use=&quot;no&quot;; fi
+</code></pre>
+<p><code>lsblk</code> lists disks and partitions with their type. Count the <code>lvm</code> lines: at least one means yes.</p>
+<p><strong>9. TCP Connections</strong></p>
+<pre><code>tcp=$(ss -t | grep -c ESTAB)
+</code></pre>
+<p><code>ss -t</code> lists TCP connections. Count the <code>ESTAB</code> (established) ones, like my SSH session.</p>
+<p><strong>10. User log</strong></p>
+<pre><code>users=$(who | wc -l)
+</code></pre>
+<p><code>who</code> prints one line per open session. <code>wc -l</code> counts lines.</p>
+<p><strong>11. Network</strong></p>
+<pre><code>ip=$(hostname -I | awk '{print $1}')
+mac=$(ip link | grep ether | awk '{print $2}')
+</code></pre>
+<p><code>hostname -I</code> prints the VM's IP addresses; the first is <code>10.0.2.15</code>. <code>ip link</code> prints the network cards; the <code>link/ether</code> line holds the MAC address in column 2. The IP identifies the machine across networks; the MAC is the card's physical address (<code>08:00:27:…</code> is VirtualBox's prefix).</p>
+<p><strong>12. Sudo</strong></p>
+<pre><code>sudo_cmd=$(journalctl _COMM=sudo | grep -c COMMAND)
+</code></pre>
+<p><code>journalctl</code> reads the system journal. <code>_COMM=sudo</code> keeps only messages written by sudo. Every command run with sudo leaves a <code>COMMAND=…</code> line; they are counted.</p>
+<p><strong>Finally: send everything with wall</strong></p>
+<pre><code>wall &quot;#Architecture: $arch
+#Physical CPU: $pcpu
+#vCPU: $vcpu
+#Memory Usage: $ram_used/${ram_total}MB ($ram_pct%)
+…&quot;
+</code></pre>
+<p>bash replaces each <code>$variable</code> with its value, then <code>wall</code> sends the whole text at once. <code>${ram_total}MB</code>: the braces separate the variable name from the <code>MB</code> stuck behind it.</p>
+<h3 id="every-command-in-the-script">Every command in the script</h3>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>uname</code></td>
+<td>system and kernel information</td>
+</tr>
+<tr>
+<td><code>lscpu</code></td>
+<td>processor sheet</td>
+</tr>
+<tr>
+<td><code>grep</code></td>
+<td>keep (or count with <code>-c</code>) lines containing a word</td>
+</tr>
+<tr>
+<td><code>awk '{print $N}'</code></td>
+<td>keep column N</td>
+</tr>
+<tr>
+<td><code>wc -l</code></td>
+<td>count lines</td>
+</tr>
+<tr>
+<td><code>tail -1</code></td>
+<td>keep the last line</td>
+</tr>
+<tr>
+<td><code>free</code></td>
+<td>memory</td>
+</tr>
+<tr>
+<td><code>df</code></td>
+<td>disks</td>
+</tr>
+<tr>
+<td><code>vmstat</code></td>
+<td>CPU activity</td>
+</tr>
+<tr>
+<td><code>uptime -s</code></td>
+<td>boot date and time</td>
+</tr>
+<tr>
+<td><code>who</code></td>
+<td>open sessions</td>
+</tr>
+<tr>
+<td><code>lsblk</code></td>
+<td>disks and volumes</td>
+</tr>
+<tr>
+<td><code>ss</code></td>
+<td>network connections</td>
+</tr>
+<tr>
+<td><code>hostname</code></td>
+<td>name and IP addresses</td>
+</tr>
+<tr>
+<td><code>ip</code></td>
+<td>network cards</td>
+</tr>
+<tr>
+<td><code>journalctl</code></td>
+<td>system journal</td>
+</tr>
+<tr>
+<td><code>wall</code></td>
+<td>message on every terminal</td>
+</tr>
+</tbody>
+</table>
+<h3 id="the-full-script">The full script</h3>
+<pre><code>#!/bin/bash
+
+# 1. Architecture
+arch=$(uname -a)
+
+# 2. Physical CPU
+pcpu=$(lscpu | grep &quot;Socket(s)&quot; | awk '{print $2}')
+
+# 3. vCPU
+vcpu=$(grep -c processor /proc/cpuinfo)
+
+# 4. RAM
+ram_used=$(free -m | grep Mem | awk '{print $3}')
+ram_total=$(free -m | grep Mem | awk '{print $2}')
+ram_pct=$((ram_used * 100 / ram_total))
+
+# 5. Disk
+disk_used=$(df -m --total | grep total | awk '{print $3}')
+disk_total=$(df -m --total | grep total | awk '{print $2}')
+disk_pct=$(df -m --total | grep total | awk '{print $5}')
+
+# 6. CPU load
+idle=$(vmstat 1 2 | tail -1 | awk '{print $15}')
+cpu=$((100 - idle))
+
+# 7. Last boot
+boot=$(uptime -s)
+
+# 8. LVM
+lvm=$(lsblk | grep -c lvm)
+if [ $lvm -gt 0 ]; then
+    lvm_use=&quot;yes&quot;
+else
+    lvm_use=&quot;no&quot;
+fi
+
+# 9. TCP connections
+tcp=$(ss -t | grep -c ESTAB)
+
+# 10. Users
+users=$(who | wc -l)
+
+# 11. Network
+ip=$(hostname -I | awk '{print $1}')
+mac=$(ip link | grep ether | awk '{print $2}')
+
+# 12. Sudo
+sudo_cmd=$(journalctl _COMM=sudo | grep -c COMMAND)
+
+wall &quot;#Architecture: $arch
+#Physical CPU: $pcpu
+#vCPU: $vcpu
+#Memory Usage: $ram_used/${ram_total}MB ($ram_pct%)
+#Disk Usage: $disk_used/${disk_total}MB ($disk_pct)
+#CPU load: $cpu%
+#Last boot: $boot
+#LVM use: $lvm_use
+#TCP Connections: $tcp ESTABLISHED
+#User log: $users
+#Network: IP $ip ($mac)
+#Sudo: $sudo_cmd cmd&quot;
+</code></pre>
+<h3 id="cron-when-to-run-the-script">cron: when to run the script</h3>
+<p><strong>1. The crontab: cron's list.</strong> Each line = <strong>when</strong> + <strong>what to run</strong>. "When" is written in 5 fields; <code>*</code> means "any".</p>
+<pre><code>minute  hour  day  month  day-of-week   command
+</code></pre>
+<p><strong>2. My 2 lines</strong></p>
+<pre><code>@reboot      /usr/local/bin/monitoring.sh
+*/10 * * * * /usr/local/bin/monitoring.sh
+</code></pre>
+<ul>
+<li><code>@reboot</code>: <strong>once at startup</strong>.</li>
+<li><code>*/10 * * * *</code>: a minute <strong>divisible by 10</strong> (<code>*/10</code>), any hour, any day. So 18:00, 18:10, 18:20…</li>
+</ul>
+<pre><code>18:39  →  39 is not divisible by 10  →  nothing
+18:40  →  40 ÷ 10 = 4                →  cron runs the script
+18:41  →  nothing
+...
+18:50  →  cron runs the script
+</code></pre>
+<p>⚠️ It follows the clock's tens, not "10 minutes after boot". If the VM boots at 18:37, <code>@reboot</code> shows at 18:37, then <code>*/10</code> at 18:40. That is normal.</p>
+<p><strong>3. In root's crontab.</strong> Edit it with <code>sudo crontab -e</code>; <code>sudo crontab -l</code> shows it without changing it. The script therefore runs <strong>as root</strong>, which <code>journalctl</code> (counting sudo) and <code>wall</code> (writing on every terminal) need.</p>
+<h3 id="stopping-the-script-without-modifying-it">Stopping the script without modifying it</h3>
+<p>The file is not stopped: <strong>cron</strong>, which starts it, is.</p>
+<pre><code>sudo systemctl stop crond       → stop cron now
+sudo systemctl disable crond    → do not start it at next boot
+</code></pre>
+<p>To bring it back:</p>
+<pre><code>sudo systemctl enable --now crond
+</code></pre>
+<p><code>monitoring.sh</code> has not changed by a single character: only what starts it is stopped.</p>
+<ul>
+<li><strong>cron</strong> runs commands by the clock, from a list (the crontab).</li>
+<li><code>@reboot</code> = at startup, <code>*/10 * * * *</code> = every 10 minutes of the clock.</li>
+<li><strong>Stop without modifying</strong> = stop the <code>crond</code> service.</li>
+</ul>
+<h3 id="wall-and-terminals">wall and terminals</h3>
+<p><strong>1. For Linux, a terminal is a special file</strong> in <code>/dev</code>. What is written into it appears on that terminal's screen.</p>
+<pre><code>tty1     →  /dev/tty1    →  the VirtualBox window (the VM's screen)
+pts/0    →  /dev/pts/0   →  an SSH connection (my terminal on the PC)
+</code></pre>
+<ul>
+<li><strong>tty</strong> = a "physical" terminal, the machine's screen.</li>
+<li><strong>pts</strong> = a "virtual" terminal, created by sshd for each SSH connection.</li>
+</ul>
+<p><strong>2. Who is connected, and where</strong></p>
+<pre><code>who
+</code></pre>
+<pre><code>haait-ba  tty1    2026-12-12 16:05
+haait-ba  pts/0   2026-12-12 18:20 (10.0.2.2)
+</code></pre>
+<p>One line per session: what <code>who | wc -l</code> counts in the script (User log).</p>
+<p><strong>3. What wall does</strong></p>
+<pre><code>wall
+  |
+  | reads the list of sessions (like who)
+  |
+  |-- writes the message into /dev/tty1    → shows in the VirtualBox window
+  |-- writes the message into /dev/pts/0   → shows in my SSH terminal
+  |-- … one per open session
+</code></pre>
+<p>wall writes the same message into <strong>each terminal's file</strong>, so it appears everywhere at once.</p>
+<p><strong>4. Why root?</strong> Each terminal file belongs to its user, and a normal user can refuse messages (<code>mesg n</code>). <strong>root</strong> can write on every terminal. That is also why the message starts with <code>Broadcast message from root@haait-ba42</code>.</p>
+<p><strong>5. Where does the message come from?</strong> The title says it. Run by hand from a terminal, wall shows that terminal: <code>(pts/2)</code>. Run by cron, which has no terminal, it shows <code>(somewhere)</code>. VS Code's built-in terminal does not appear in <code>who</code>: to be sure to see the message, watch the VirtualBox window (<code>tty1</code>) or an <code>ssh</code> session opened from the PC's terminal.</p>
+<ul>
+<li>A terminal = a file in <code>/dev</code> (<code>tty1</code> for the screen, <code>pts/0</code> for SSH).</li>
+<li><code>wall</code> writes the message into each open terminal's file.</li>
+<li>It runs as root to be able to write everywhere.</li>
+</ul></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#ce-que-demande-le-sujet">Ce que demande le sujet</a><a href="#vue-d-ensemble-qui-fait-quoi">Vue d'ensemble : qui fait quoi</a><a href="#les-5-notions-bash">Les 5 notions bash</a><a href="#d-o-vient-chaque-information">D'où vient chaque information</a><a href="#toutes-les-commandes-du-script">Toutes les commandes du script</a><a href="#le-script-complet">Le script complet</a><a href="#cron-quand-lancer-le-script">cron : quand lancer le script</a><a href="#arr-ter-le-script-sans-le-modifier">Arrêter le script sans le modifier</a><a href="#wall-et-les-terminaux">wall et les terminaux</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="ce-que-demande-le-sujet">Ce que demande le sujet</h3>
+<p>Écrire un script <strong>bash</strong> appelé <code>monitoring.sh</code>. Il affiche 12 informations sur le serveur :</p>
+<ul>
+<li><strong>au démarrage</strong>, puis <strong>toutes les 10 minutes</strong> ;</li>
+<li><strong>sur tous les terminaux ouverts</strong> ;</li>
+<li><strong>sans aucune erreur</strong>.</li>
+</ul>
+<p>Il faut aussi savoir expliquer le script et <strong>l'arrêter sans le modifier</strong>.</p>
+<p>Ma règle : le script n'utilise que des commandes <strong>simples</strong>, pour que je puisse expliquer chaque ligne.</p>
+<ul>
+<li><strong>5 notions bash</strong> : variable, <code>$( )</code>, pipe <code>|</code>, calcul <code>$(( ))</code>, <code>if</code>.</li>
+<li><strong><code>awk</code> d'une seule façon</strong> : <code>awk '{print $3}'</code> = « prends la colonne 3 ».</li>
+<li><strong>Pourcentages en nombres entiers</strong> (17 % au lieu de 17,62 %).</li>
+<li>Pas de <code>sed</code>, pas de <code>printf</code>, pas de boucle, pas de motifs compliqués.</li>
+</ul>
+<h3 id="vue-d-ensemble-qui-fait-quoi">Vue d'ensemble : qui fait quoi</h3>
+<p>Il y a 3 pièces. Chacune a un seul travail.</p>
+<pre><code>1. monitoring.sh  →  rassemble les 12 informations dans un texte
+2. wall           →  affiche ce texte sur tous les terminaux ouverts
+3. cron           →  lance le script au démarrage et toutes les 10 minutes
+</code></pre>
+<p><strong>Exemple : il est 18:40 sur ma VM.</strong></p>
+<pre><code>cron (service crond)          monitoring.sh                 wall
+  |                                |                          |
+  | 18:40 → c'est l'heure          |                          |
+  | ---- lance le script -------&gt;  |                          |
+  |                                | lit le noyau, la RAM,    |
+  |                                | le disque, le réseau…    |
+  |                                | prépare le texte         |
+  |                                | ---- envoie le texte --&gt; |
+  |                                |                          | écrit le texte sur
+  |                                |                          | tty1, ma session SSH,
+  |                                |                          | chaque terminal ouvert
+  | 18:50 → recommence             |                          |
+</code></pre>
+<ol>
+<li><strong>cron</strong> est un service (le daemon <code>crond</code>, lancé par systemd). Il regarde l'heure chaque minute. Quand l'heure correspond à une ligne de sa liste, il lance la commande.</li>
+<li><strong>monitoring.sh</strong> est un simple fichier texte avec des commandes bash, lues de haut en bas. Il lit les informations du système et construit le message.</li>
+<li>
+<p><strong>wall</strong> veut dire <em>write all</em>. Il écrit un message sur <strong>tous</strong> les terminaux où quelqu'un est connecté. C'est lui qui affiche « Broadcast message from root@… ».</p>
+</li>
+<li>
+<p><strong>Le script</strong> rassemble les informations.</p>
+</li>
+<li><strong>wall</strong> les affiche partout.</li>
+<li><strong>cron</strong> décide quand.</li>
+</ol>
+<h3 id="les-5-notions-bash">Les 5 notions bash</h3>
+<p>Exemple suivi du début à la fin : <strong>compter le nombre de vCPU.</strong></p>
+<p><strong>1. Une commande et sa sortie</strong></p>
+<pre><code>grep -c processor /proc/cpuinfo
+</code></pre>
+<p><code>/proc/cpuinfo</code> est un fichier qui contient une fiche par processeur. <code>grep -c processor</code> <strong>compte</strong> les lignes qui contiennent le mot « processor ». La commande affiche : <code>1</code>.</p>
+<p><strong>2. <code>$( )</code> : récupérer la sortie d'une commande</strong></p>
+<pre><code>$(grep -c processor /proc/cpuinfo)
+</code></pre>
+<p>bash lance la commande, puis remplace tout le bloc <code>$( )</code> par ce qu'elle affiche : <code>1</code>.</p>
+<p><strong>3. Une variable : garder une valeur sous un nom</strong></p>
+<pre><code>vcpu=$(grep -c processor /proc/cpuinfo)
+</code></pre>
+<p>Maintenant <code>vcpu</code> contient <code>1</code>. Pour lire la variable, on écrit <code>$vcpu</code>. ⚠️ <strong>Pas d'espace</strong> autour du <code>=</code>.</p>
+<p><strong>4. Le pipe <code>|</code> : la sortie de gauche devient l'entrée de droite</strong></p>
+<p>Exemple : la RAM utilisée.</p>
+<pre><code>free -m                                 → affiche un tableau de la mémoire
+free -m | grep Mem                      → garde seulement la ligne « Mem: »
+free -m | grep Mem | awk '{print $3}'   → garde la colonne 3 de cette ligne
+</code></pre>
+<p>Étape par étape :</p>
+<pre><code>free -m              Mem:   1771   312   1200 ...
+                     col1   col2   col3   col4
+grep Mem         →   Mem:   1771   312   1200 ...
+awk '{print $3}' →   312
+</code></pre>
+<p>Chaque <code>|</code> passe le résultat à la commande suivante, comme une chaîne.</p>
+<p><strong>5. <code>$(( ))</code> : un calcul en nombres entiers</strong></p>
+<pre><code>used=312
+total=1771
+pct=$((used * 100 / total))     → 17
+</code></pre>
+<p>bash ne garde pas les virgules : 17,62 devient 17.</p>
+<p><strong>6. <code>if</code> : choisir selon une condition</strong></p>
+<p>Exemple : LVM est-il utilisé ?</p>
+<pre><code>lvm=$(lsblk | grep -c lvm)
+if [ $lvm -gt 0 ]; then
+    lvm_use=&quot;yes&quot;
+else
+    lvm_use=&quot;no&quot;
+fi
+</code></pre>
+<p><code>lsblk | grep -c lvm</code> compte les lignes qui contiennent « lvm » (sur ma VM : 7, mes volumes LVM). <code>-gt</code> veut dire <em>greater than</em> (plus grand que). Plus grand que 0 → <code>yes</code>, sinon → <code>no</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Notion</th>
+<th>Écriture</th>
+<th>Sens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>sortie d'une commande</td>
+<td><code>$(commande)</code></td>
+<td>remplacé par ce que la commande affiche</td>
+</tr>
+<tr>
+<td>variable</td>
+<td><code>nom=valeur</code>, puis <code>$nom</code></td>
+<td>garder une valeur</td>
+</tr>
+<tr>
+<td>pipe</td>
+<td><code>cmd1 &#124; cmd2</code></td>
+<td>la sortie de cmd1 va dans cmd2</td>
+</tr>
+<tr>
+<td>calcul</td>
+<td><code>$((a * 100 / b))</code></td>
+<td>calcul en nombres entiers</td>
+</tr>
+<tr>
+<td>condition</td>
+<td><code>if [ ... ]; then ... else ... fi</code></td>
+<td>choisir entre deux réponses</td>
+</tr>
+</tbody>
+</table>
+<h3 id="d-o-vient-chaque-information">D'où vient chaque information</h3>
+<p>Une ligne par information. Chaque ligne range le résultat dans une variable.</p>
+<p><strong>1. Architecture</strong></p>
+<pre><code>arch=$(uname -a)
+</code></pre>
+<p><code>uname</code> affiche des infos sur le système. <code>-a</code> (<em>all</em>) : tout, c'est-à-dire le nom de la machine, la version du noyau et l'architecture (<code>x86_64</code>).</p>
+<p><strong>2. Physical CPU (processeurs physiques)</strong></p>
+<pre><code>pcpu=$(lscpu | grep &quot;Socket(s)&quot; | awk '{print $2}')
+</code></pre>
+<p><code>lscpu</code> affiche la fiche du processeur. <code>grep "Socket(s)"</code> garde la ligne <code>Socket(s):  1</code>. Un socket est l'emplacement d'un processeur physique. <code>awk '{print $2}'</code> garde la colonne 2, donc <code>1</code>.</p>
+<p><strong>3. vCPU (processeurs virtuels)</strong></p>
+<pre><code>vcpu=$(grep -c processor /proc/cpuinfo)
+</code></pre>
+<p><code>/proc/cpuinfo</code> contient une fiche par processeur virtuel. <code>grep -c</code> compte les lignes « processor ».</p>
+<p><strong>4. RAM</strong></p>
+<pre><code>ram_used=$(free -m | grep Mem | awk '{print $3}')
+ram_total=$(free -m | grep Mem | awk '{print $2}')
+ram_pct=$((ram_used * 100 / ram_total))
+</code></pre>
+<p><code>free -m</code> affiche la mémoire en Mo. Sur la ligne <code>Mem</code> : la colonne 2 est le total, la colonne 3 ce qui est utilisé. Puis on calcule le pourcentage.</p>
+<p><strong>5. Disque</strong></p>
+<pre><code>disk_used=$(df -m --total | grep total | awk '{print $3}')
+disk_total=$(df -m --total | grep total | awk '{print $2}')
+disk_pct=$(df -m --total | grep total | awk '{print $5}')
+</code></pre>
+<p><code>df</code> affiche l'espace des disques. <code>-m</code> donne les tailles en Mo, et <code>--total</code> ajoute une dernière ligne <code>total</code> qui additionne tout. Sur cette ligne, la colonne 2 est la taille, la colonne 3 ce qui est utilisé, et la colonne 5 le pourcentage déjà calculé par <code>df</code>.</p>
+<p><strong>6. CPU load (utilisation du processeur)</strong></p>
+<pre><code>idle=$(vmstat 1 2 | tail -1 | awk '{print $15}')
+cpu=$((100 - idle))
+</code></pre>
+<p><code>vmstat 1 2</code> mesure le processeur 2 fois, avec 1 seconde d'écart. <code>tail -1</code> garde la dernière ligne, c'est-à-dire la vraie mesure. La colonne 15 (<code>id</code>, <em>idle</em>) donne le pourcentage où le processeur <strong>ne fait rien</strong>. Donc utilisation = 100 − repos.</p>
+<p><strong>7. Last boot (dernier démarrage)</strong></p>
+<pre><code>boot=$(uptime -s)
+</code></pre>
+<p><code>uptime -s</code> (<em>since</em>) affiche directement la date et l'heure du démarrage : <code>2026-12-12 16:02:11</code>. Pourquoi pas <code>who -b</code> ? Son format change selon la langue du système : lancé par cron, il peut afficher <code>Dec 12 16:02</code> au lieu de la date en chiffres.</p>
+<p><strong>8. LVM</strong></p>
+<pre><code>lvm=$(lsblk | grep -c lvm)
+if [ $lvm -gt 0 ]; then lvm_use=&quot;yes&quot;; else lvm_use=&quot;no&quot;; fi
+</code></pre>
+<p><code>lsblk</code> liste les disques et les partitions, avec leur type. On compte les lignes de type <code>lvm</code> : s'il y en a au moins une, la réponse est yes.</p>
+<p><strong>9. TCP Connections</strong></p>
+<pre><code>tcp=$(ss -t | grep -c ESTAB)
+</code></pre>
+<p><code>ss -t</code> liste les connexions TCP. On compte celles qui sont <code>ESTAB</code> (établies), comme ma session SSH.</p>
+<p><strong>10. User log (utilisateurs connectés)</strong></p>
+<pre><code>users=$(who | wc -l)
+</code></pre>
+<p><code>who</code> affiche une ligne par session ouverte. <code>wc -l</code> compte les lignes.</p>
+<p><strong>11. Network</strong></p>
+<pre><code>ip=$(hostname -I | awk '{print $1}')
+mac=$(ip link | grep ether | awk '{print $2}')
+</code></pre>
+<p><code>hostname -I</code> affiche les adresses IP de la VM ; la première est <code>10.0.2.15</code>. <code>ip link</code> affiche les cartes réseau ; la ligne <code>link/ether</code> contient l'adresse MAC en colonne 2. L'IP identifie la machine entre les réseaux. La MAC est l'adresse physique de la carte (<code>08:00:27:…</code> est le préfixe de VirtualBox).</p>
+<p><strong>12. Sudo</strong></p>
+<pre><code>sudo_cmd=$(journalctl _COMM=sudo | grep -c COMMAND)
+</code></pre>
+<p><code>journalctl</code> lit le journal du système. <code>_COMM=sudo</code> garde seulement les messages écrits par sudo. Chaque commande lancée avec sudo laisse une ligne <code>COMMAND=…</code>, et on les compte.</p>
+<p><strong>Pour finir : tout envoyer avec wall</strong></p>
+<pre><code>wall &quot;#Architecture: $arch
+#Physical CPU: $pcpu
+#vCPU: $vcpu
+#Memory Usage: $ram_used/${ram_total}MB ($ram_pct%)
+…&quot;
+</code></pre>
+<p>bash remplace chaque <code>$variable</code> par sa valeur, puis <code>wall</code> envoie tout le texte d'un coup. <code>${ram_total}MB</code> : les accolades séparent le nom de la variable du texte <code>MB</code> collé derrière.</p>
+<h3 id="toutes-les-commandes-du-script">Toutes les commandes du script</h3>
+<table>
+<thead>
+<tr>
+<th>Commande</th>
+<th>Rôle</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>uname</code></td>
+<td>infos sur le système et le noyau</td>
+</tr>
+<tr>
+<td><code>lscpu</code></td>
+<td>fiche du processeur</td>
+</tr>
+<tr>
+<td><code>grep</code></td>
+<td>garder (ou compter avec <code>-c</code>) les lignes qui contiennent un mot</td>
+</tr>
+<tr>
+<td><code>awk '{print $N}'</code></td>
+<td>garder la colonne N</td>
+</tr>
+<tr>
+<td><code>wc -l</code></td>
+<td>compter les lignes</td>
+</tr>
+<tr>
+<td><code>tail -1</code></td>
+<td>garder la dernière ligne</td>
+</tr>
+<tr>
+<td><code>free</code></td>
+<td>mémoire</td>
+</tr>
+<tr>
+<td><code>df</code></td>
+<td>disques</td>
+</tr>
+<tr>
+<td><code>vmstat</code></td>
+<td>activité du processeur</td>
+</tr>
+<tr>
+<td><code>uptime -s</code></td>
+<td>date et heure du démarrage</td>
+</tr>
+<tr>
+<td><code>who</code></td>
+<td>sessions ouvertes</td>
+</tr>
+<tr>
+<td><code>lsblk</code></td>
+<td>disques et volumes</td>
+</tr>
+<tr>
+<td><code>ss</code></td>
+<td>connexions réseau</td>
+</tr>
+<tr>
+<td><code>hostname</code></td>
+<td>nom et adresses IP</td>
+</tr>
+<tr>
+<td><code>ip</code></td>
+<td>cartes réseau</td>
+</tr>
+<tr>
+<td><code>journalctl</code></td>
+<td>journal du système</td>
+</tr>
+<tr>
+<td><code>wall</code></td>
+<td>message sur tous les terminaux</td>
+</tr>
+</tbody>
+</table>
+<h3 id="le-script-complet">Le script complet</h3>
+<pre><code>#!/bin/bash
+
+# 1. Architecture
+arch=$(uname -a)
+
+# 2. Physical CPU
+pcpu=$(lscpu | grep &quot;Socket(s)&quot; | awk '{print $2}')
+
+# 3. vCPU
+vcpu=$(grep -c processor /proc/cpuinfo)
+
+# 4. RAM
+ram_used=$(free -m | grep Mem | awk '{print $3}')
+ram_total=$(free -m | grep Mem | awk '{print $2}')
+ram_pct=$((ram_used * 100 / ram_total))
+
+# 5. Disk
+disk_used=$(df -m --total | grep total | awk '{print $3}')
+disk_total=$(df -m --total | grep total | awk '{print $2}')
+disk_pct=$(df -m --total | grep total | awk '{print $5}')
+
+# 6. CPU load
+idle=$(vmstat 1 2 | tail -1 | awk '{print $15}')
+cpu=$((100 - idle))
+
+# 7. Last boot
+boot=$(uptime -s)
+
+# 8. LVM
+lvm=$(lsblk | grep -c lvm)
+if [ $lvm -gt 0 ]; then
+    lvm_use=&quot;yes&quot;
+else
+    lvm_use=&quot;no&quot;
+fi
+
+# 9. TCP connections
+tcp=$(ss -t | grep -c ESTAB)
+
+# 10. Users
+users=$(who | wc -l)
+
+# 11. Network
+ip=$(hostname -I | awk '{print $1}')
+mac=$(ip link | grep ether | awk '{print $2}')
+
+# 12. Sudo
+sudo_cmd=$(journalctl _COMM=sudo | grep -c COMMAND)
+
+wall &quot;#Architecture: $arch
+#Physical CPU: $pcpu
+#vCPU: $vcpu
+#Memory Usage: $ram_used/${ram_total}MB ($ram_pct%)
+#Disk Usage: $disk_used/${disk_total}MB ($disk_pct)
+#CPU load: $cpu%
+#Last boot: $boot
+#LVM use: $lvm_use
+#TCP Connections: $tcp ESTABLISHED
+#User log: $users
+#Network: IP $ip ($mac)
+#Sudo: $sudo_cmd cmd&quot;
+</code></pre>
+<h3 id="cron-quand-lancer-le-script">cron : quand lancer le script</h3>
+<p><strong>1. La crontab : la liste de cron.</strong> Chaque ligne = <strong>quand</strong> + <strong>quoi lancer</strong>. Le « quand » s'écrit en 5 champs. <code>*</code> veut dire « n'importe lequel ».</p>
+<pre><code>minute  heure  jour  mois  jour-de-la-semaine   commande
+</code></pre>
+<p><strong>2. Mes 2 lignes</strong></p>
+<pre><code>@reboot      /usr/local/bin/monitoring.sh
+*/10 * * * * /usr/local/bin/monitoring.sh
+</code></pre>
+<ul>
+<li><code>@reboot</code> : <strong>une fois au démarrage</strong>.</li>
+<li><code>*/10 * * * *</code> : minute <strong>divisible par 10</strong> (<code>*/10</code>), n'importe quelle heure, n'importe quel jour. Donc à 18:00, 18:10, 18:20…</li>
+</ul>
+<pre><code>18:39  →  39 n'est pas divisible par 10  →  rien
+18:40  →  40 ÷ 10 = 4                    →  cron lance le script
+18:41  →  rien
+...
+18:50  →  cron lance le script
+</code></pre>
+<p>⚠️ Ça tombe sur les dizaines de l'horloge, pas « 10 minutes après le démarrage ». Si la VM démarre à 18:37, <code>@reboot</code> affiche à 18:37, puis <code>*/10</code> affiche à 18:40. C'est normal.</p>
+<p><strong>3. Dans la crontab de root.</strong> On l'édite avec <code>sudo crontab -e</code>, et <code>sudo crontab -l</code> l'affiche sans la modifier. Le script tourne donc <strong>en root</strong>. C'est nécessaire pour <code>journalctl</code> (compter les sudo) et pour que <code>wall</code> écrive sur tous les terminaux.</p>
+<h3 id="arr-ter-le-script-sans-le-modifier">Arrêter le script sans le modifier</h3>
+<p>On n'arrête pas le fichier : on arrête <strong>cron</strong>, celui qui le lance.</p>
+<pre><code>sudo systemctl stop crond       → arrêter cron maintenant
+sudo systemctl disable crond    → ne pas le relancer au prochain démarrage
+</code></pre>
+<p>Pour le remettre :</p>
+<pre><code>sudo systemctl enable --now crond
+</code></pre>
+<p>Le fichier <code>monitoring.sh</code> n'a pas changé d'un seul caractère : seul celui qui le lance est arrêté.</p>
+<ul>
+<li><strong>cron</strong> lance des commandes selon l'heure, grâce à une liste (la crontab).</li>
+<li><code>@reboot</code> = au démarrage, <code>*/10 * * * *</code> = toutes les 10 minutes de l'horloge.</li>
+<li><strong>Arrêter sans modifier</strong> = arrêter le service <code>crond</code>.</li>
+</ul>
+<h3 id="wall-et-les-terminaux">wall et les terminaux</h3>
+<p><strong>1. Un terminal, pour Linux, c'est un fichier spécial</strong> dans <code>/dev</code>. Ce qu'on écrit dans ce fichier s'affiche sur l'écran du terminal.</p>
+<pre><code>tty1     →  /dev/tty1    →  la fenêtre VirtualBox (écran de la VM)
+pts/0    →  /dev/pts/0   →  une connexion SSH (mon terminal sur le PC)
+</code></pre>
+<ul>
+<li><strong>tty</strong> = un terminal « physique », l'écran de la machine.</li>
+<li><strong>pts</strong> = un terminal « virtuel », créé par sshd pour chaque connexion SSH.</li>
+</ul>
+<p><strong>2. Voir qui est connecté, et où</strong></p>
+<pre><code>who
+</code></pre>
+<pre><code>haait-ba  tty1    2026-12-12 16:05
+haait-ba  pts/0   2026-12-12 18:20 (10.0.2.2)
+</code></pre>
+<p>Une ligne par session. C'est ce que compte <code>who | wc -l</code> dans le script (User log).</p>
+<p><strong>3. Ce que fait wall</strong></p>
+<pre><code>wall
+  |
+  | lit la liste des sessions (comme who)
+  |
+  |-- écrit le message dans /dev/tty1    → s'affiche dans la fenêtre VirtualBox
+  |-- écrit le message dans /dev/pts/0   → s'affiche dans mon terminal SSH
+  |-- … un par session ouverte
+</code></pre>
+<p>wall écrit le même message dans <strong>le fichier de chaque terminal</strong> : il s'affiche partout en même temps.</p>
+<p><strong>4. Pourquoi en root ?</strong> Chaque fichier terminal appartient à son utilisateur, et un utilisateur normal peut refuser les messages (<code>mesg n</code>). <strong>root</strong> peut écrire sur tous les terminaux. C'est aussi pour ça que le message commence par <code>Broadcast message from root@haait-ba42</code>.</p>
+<p><strong>5. D'où vient le message ?</strong> Le titre le dit. Lancé à la main depuis un terminal, wall affiche ce terminal : <code>(pts/2)</code>. Lancé par cron, qui n'a aucun terminal, il affiche <code>(somewhere)</code>. Le terminal intégré de VS Code n'apparaît pas dans <code>who</code> : pour être sûr de voir le message, il faut regarder la fenêtre VirtualBox (<code>tty1</code>) ou une session <code>ssh</code> ouverte depuis le terminal du PC.</p>
+<ul>
+<li>Un terminal = un fichier dans <code>/dev</code> (<code>tty1</code> pour l'écran, <code>pts/0</code> pour SSH).</li>
+<li><code>wall</code> écrit le message dans le fichier de chaque terminal ouvert.</li>
+<li>Il tourne en root pour pouvoir écrire partout.</li>
+</ul></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div data-l="en"><div class="call tip"><b>💡 Two terminals open.</b> Commands are typed in the VS Code terminal. A second, real SSH session from the PC's terminal (<code>ssh haait-ba@localhost -p 4242</code>) is kept open to watch the messages arrive.</div>
+<h3 class="ph3" id="p7-tools">1. Are the tools there?</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>which wall vmstat lscpu ss ip hostname journalctl
+systemctl is-enabled crond
+systemctl is-active crond</code></pre><ul><li><code>which</code> prints where each command is; <code>no …</code> if it is missing</li><li><code>is-enabled / is-active crond</code> does cron start at boot / is it running now?</li></ul></div>
+<figure class="step"><a href="../images/monitoring/01-which-crond.jpg" target="_blank"><img src="../images/monitoring/01-which-crond.jpg" alt="Six found, one typo" loading="lazy"></a><figcaption><b class="st">Six found, one typo</b><p>Six paths in <code>/usr/bin</code> and <code>/usr/sbin</code>. <code>no journalct</code>: I forgot the final <b>l</b>, hence the red dot. crond: <code>enabled</code> and <code>active</code>, installed by default on Rocky (package <code>cronie</code>).</p></figcaption></figure>
+<h3 class="ph3" id="p7-create">2. Creating the script</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>which journalctl
+sudo vi /usr/local/bin/monitoring.sh
+sudo chmod +x /usr/local/bin/monitoring.sh
+ls -l /usr/local/bin/monitoring.sh
+cat /usr/local/bin/monitoring.sh</code></pre><ul><li><code>/usr/local/bin/</code> the folder for programs added by the administrator; owned by root, hence <code>sudo</code></li><li><code>vi</code> <code>:set paste</code> (keeps lines from shifting), <code>i</code>, paste, <b>Esc</b>, <code>:wq</code></li><li><code>chmod +x</code> adds the <b>x</b> (execute) right: without it, the file cannot run as a program</li><li><code>ls -l</code> shows the rights</li></ul></div>
+<figure class="step"><a href="../images/monitoring/02-creer-script.jpg" target="_blank"><img src="../images/monitoring/02-creer-script.jpg" alt="Executable, owned by root" loading="lazy"></a><figcaption><b class="st">Executable, owned by root</b><p><code>/usr/bin/journalctl</code>: it was only the typo. <code>-rwxr-xr-x. 1 root root 1299</code>: three <b>x</b>, everyone may run it; root owns it, so a normal user cannot change it.</p></figcaption></figure>
+<figure class="step"><a href="../images/monitoring/03-cat-script.jpg" target="_blank"><img src="../images/monitoring/03-cat-script.jpg" alt="Read back" loading="lazy"></a><figcaption><b class="st">Read back</b><p>The end of the file, from block 5 to the <code>wall</code> message: identical to the script above.</p></figcaption></figure>
+<h3 class="ph3" id="p7-test">3. Testing by hand</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo /usr/local/bin/monitoring.sh</code></pre><ul><li><code>sudo</code> run as root, like cron will</li><li><code>/usr/local/bin/monitoring.sh</code> the full path: the file itself is the program</li></ul></div>
+<figure class="step"><a href="../images/monitoring/05-test-main-vscode.jpg" target="_blank"><img src="../images/monitoring/05-test-main-vscode.jpg" alt="12 lines, zero errors" loading="lazy"></a><figcaption><b class="st">12 lines, zero errors</b><p><code>Broadcast message from root@haait-ba42 (pts/2)</code>: <code>pts/2</code> is the terminal that launched wall, my VS Code terminal. No error line before the message: the subject's "no errors" rule is met. 45% of ~2 GB RAM, 12% of ~21 GB disk, LVM <code>yes</code>, <code>08:00:27</code> = VirtualBox prefix.</p></figcaption></figure>
+<figure class="step"><a href="../images/monitoring/06-message-recu-pc.jpg" target="_blank"><img src="../images/monitoring/06-message-recu-pc.jpg" alt="…and on the PC, at the same second" loading="lazy"></a><figcaption><b class="st">…and on the PC, at the same second</b><p>The SSH session opened from my PC receives the same message at 19:07:10, in the middle of my prompt: wall wrote into its terminal file.</p></figcaption></figure>
+<h3 class="ph3" id="p7-cron">4. Scheduling it with cron</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo crontab -e
+# @reboot /usr/local/bin/monitoring.sh
+# */10 * * * * /usr/local/bin/monitoring.sh
+sudo crontab -l
+who
+sudo grep monitoring /var/log/cron | tail -3</code></pre><ul><li><code>crontab -e</code> edit root's list (opens vi)</li><li><code>crontab -l</code> show it without changing it</li><li><code>/var/log/cron</code> cron's journal: one line per launch</li><li><code>tail -3</code> the last 3 lines</li></ul></div>
+<figure class="step"><a href="../images/monitoring/07-crontab-l.jpg" target="_blank"><img src="../images/monitoring/07-crontab-l.jpg" alt="Two lines" loading="lazy"></a><figcaption><b class="st">Two lines</b><p><code>@reboot</code>: once at startup. <code>*/10 * * * *</code>: every minute divisible by 10.</p></figcaption></figure>
+<figure class="step"><a href="../images/monitoring/08-who.jpg" target="_blank"><img src="../images/monitoring/08-who.jpg" alt="Who is logged in" loading="lazy"></a><figcaption><b class="st">Who is logged in</b><p><code>tty1</code>: the VirtualBox window since 16:05; <code>pts/1</code>: my SSH from the PC since 19:06, from <code>10.0.2.2</code> (VirtualBox). No message at 19:10: the crontab was saved after 19:10, and cron does not catch up on missed times.</p></figcaption></figure>
+<figure class="step"><a href="../images/monitoring/09-log-cron.jpg" target="_blank"><img src="../images/monitoring/09-log-cron.jpg" alt="cron did it alone" loading="lazy"></a><figcaption><b class="st">cron did it alone</b><p><code>19:20:02 CROND[5127]: (root) CMD</code>: cron started the script as root. <code>19:20:03 CMDEND</code>: finished one second later, the second <code>vmstat 1 2</code> waits.</p></figcaption></figure>
+<figure class="step"><a href="../images/monitoring/11-message-cron-1920.jpg" target="_blank"><img src="../images/monitoring/11-message-cron-1920.jpg" alt="(somewhere)" loading="lazy"></a><figcaption><b class="st">(somewhere)</b><p>The 19:20 message, received on the PC. <code>(somewhere)</code> instead of <code>(pts/2)</code>: cron has no terminal, the visible proof that cron sent it. <code>User log: 2</code> matches <code>who</code>; <code>Sudo</code> went from 47 to 49 with my two new <code>sudo</code>.</p></figcaption></figure>
+<h3 class="ph3" id="p7-stop">5. Stopping it without modifying it</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo systemctl stop crond
+sudo systemctl disable crond
+# … 19:30 goes by …
+sudo systemctl enable --now crond
+systemctl is-active crond
+sudo grep monitoring /var/log/cron | tail -4</code></pre><ul><li><code>stop</code> stop cron now</li><li><code>disable</code> do not start it at next boot</li><li><code>enable --now</code> both at once: enable at boot and start now</li></ul></div>
+<figure class="step"><a href="../images/monitoring/10-stop-enable.jpg" target="_blank"><img src="../images/monitoring/10-stop-enable.jpg" alt="Stopped, then back" loading="lazy"></a><figcaption><b class="st">Stopped, then back</b><p><code>Created symlink …</code>: <code>enable</code> creates this link only if it was missing, so cron really was disabled. Then <code>active</code> again.</p></figcaption></figure>
+<figure class="step"><a href="../images/monitoring/13-log-sans-1930.jpg" target="_blank"><img src="../images/monitoring/13-log-sans-1930.jpg" alt="The gap is the proof" loading="lazy"></a><figcaption><b class="st">The gap is the proof</b><p>The journal shows 19:20, then <b>nothing at 19:30</b>: while crond was stopped, the script was not launched, and the file did not change by a single character.</p></figcaption></figure>
+<div class="call tip"><b>✅ Step 7 in one table:</b> 12 values, no error → test by hand · on every terminal → PC session + VS Code · at startup → <code>@reboot</code> · every 10 minutes → <code>*/10 * * * *</code>, <code>/var/log/cron</code> at 19:20 · sent by cron → <code>(somewhere)</code> · stopped without modifying → <code>systemctl stop crond</code>, no line at 19:30.</div></div><div data-l="fr"><div class="call tip"><b>💡 Deux terminaux ouverts.</b> Les commandes sont tapées dans le terminal VS Code. Une deuxième vraie session SSH, ouverte depuis le terminal du PC (<code>ssh haait-ba@localhost -p 4242</code>), reste ouverte pour voir les messages arriver.</div>
+<h3 class="ph3" id="p7-tools-fr">1. Les outils sont-ils là ?</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>which wall vmstat lscpu ss ip hostname journalctl
+systemctl is-enabled crond
+systemctl is-active crond</code></pre><ul><li><code>which</code> affiche où se trouve chaque commande ; <code>no …</code> si elle manque</li><li><code>is-enabled / is-active crond</code> cron démarre-t-il au boot / tourne-t-il maintenant ?</li></ul></div>
+<figure class="step"><a href="../images/monitoring/01-which-crond.jpg" target="_blank"><img src="../images/monitoring/01-which-crond.jpg" alt="Six trouvées, une faute de frappe" loading="lazy"></a><figcaption><b class="st">Six trouvées, une faute de frappe</b><p>Six chemins dans <code>/usr/bin</code> et <code>/usr/sbin</code>. <code>no journalct</code> : j'ai oublié le <b>l</b> final, d'où le rond rouge. crond : <code>enabled</code> et <code>active</code>, installé par défaut sur Rocky (paquet <code>cronie</code>).</p></figcaption></figure>
+<h3 class="ph3" id="p7-create-fr">2. Créer le script</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>which journalctl
+sudo vi /usr/local/bin/monitoring.sh
+sudo chmod +x /usr/local/bin/monitoring.sh
+ls -l /usr/local/bin/monitoring.sh
+cat /usr/local/bin/monitoring.sh</code></pre><ul><li><code>/usr/local/bin/</code> le dossier des programmes ajoutés par l'administrateur ; il appartient à root, d'où <code>sudo</code></li><li><code>vi</code> <code>:set paste</code> (évite que les lignes se décalent), <code>i</code>, coller, <b>Échap</b>, <code>:wq</code></li><li><code>chmod +x</code> ajoute le droit <b>x</b> (exécution) : sans lui, le fichier ne peut pas être lancé comme un programme</li><li><code>ls -l</code> affiche les droits</li></ul></div>
+<figure class="step"><a href="../images/monitoring/02-creer-script.jpg" target="_blank"><img src="../images/monitoring/02-creer-script.jpg" alt="Exécutable, à root" loading="lazy"></a><figcaption><b class="st">Exécutable, à root</b><p><code>/usr/bin/journalctl</code> : c'était seulement la faute de frappe. <code>-rwxr-xr-x. 1 root root 1299</code> : trois <b>x</b>, tout le monde peut l'exécuter ; il appartient à root, donc un utilisateur normal ne peut pas le modifier.</p></figcaption></figure>
+<figure class="step"><a href="../images/monitoring/03-cat-script.jpg" target="_blank"><img src="../images/monitoring/03-cat-script.jpg" alt="Relu" loading="lazy"></a><figcaption><b class="st">Relu</b><p>La fin du fichier, du bloc 5 au message <code>wall</code> : identique au script ci-dessus.</p></figcaption></figure>
+<h3 class="ph3" id="p7-test-fr">3. Tester à la main</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo /usr/local/bin/monitoring.sh</code></pre><ul><li><code>sudo</code> lancé en root, comme le fera cron</li><li><code>/usr/local/bin/monitoring.sh</code> le chemin complet : le fichier lui-même est le programme</li></ul></div>
+<figure class="step"><a href="../images/monitoring/05-test-main-vscode.jpg" target="_blank"><img src="../images/monitoring/05-test-main-vscode.jpg" alt="12 lignes, zéro erreur" loading="lazy"></a><figcaption><b class="st">12 lignes, zéro erreur</b><p><code>Broadcast message from root@haait-ba42 (pts/2)</code> : <code>pts/2</code> est le terminal qui a lancé wall, mon terminal VS Code. Aucune ligne d'erreur avant le message : la règle « aucune erreur » du sujet est respectée. 45 % de ~2 Go de RAM, 12 % de ~21 Go de disque, LVM <code>yes</code>, <code>08:00:27</code> = préfixe VirtualBox.</p></figcaption></figure>
+<figure class="step"><a href="../images/monitoring/06-message-recu-pc.jpg" target="_blank"><img src="../images/monitoring/06-message-recu-pc.jpg" alt="…et sur le PC, à la même seconde" loading="lazy"></a><figcaption><b class="st">…et sur le PC, à la même seconde</b><p>La session SSH ouverte depuis mon PC reçoit le même message à 19:07:10, au milieu de mon invite : wall a écrit dans le fichier de son terminal.</p></figcaption></figure>
+<h3 class="ph3" id="p7-cron-fr">4. Le programmer avec cron</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo crontab -e
+# @reboot /usr/local/bin/monitoring.sh
+# */10 * * * * /usr/local/bin/monitoring.sh
+sudo crontab -l
+who
+sudo grep monitoring /var/log/cron | tail -3</code></pre><ul><li><code>crontab -e</code> éditer la liste de root (s'ouvre dans vi)</li><li><code>crontab -l</code> l'afficher sans la modifier</li><li><code>/var/log/cron</code> le journal de cron : une ligne par lancement</li><li><code>tail -3</code> les 3 dernières lignes</li></ul></div>
+<figure class="step"><a href="../images/monitoring/07-crontab-l.jpg" target="_blank"><img src="../images/monitoring/07-crontab-l.jpg" alt="Deux lignes" loading="lazy"></a><figcaption><b class="st">Deux lignes</b><p><code>@reboot</code> : une fois au démarrage. <code>*/10 * * * *</code> : chaque minute divisible par 10.</p></figcaption></figure>
+<figure class="step"><a href="../images/monitoring/08-who.jpg" target="_blank"><img src="../images/monitoring/08-who.jpg" alt="Qui est connecté" loading="lazy"></a><figcaption><b class="st">Qui est connecté</b><p><code>tty1</code> : la fenêtre VirtualBox depuis 16:05 ; <code>pts/1</code> : mon SSH depuis le PC depuis 19:06, venant de <code>10.0.2.2</code> (VirtualBox). Pas de message à 19:10 : la crontab a été enregistrée après 19:10, et cron ne rattrape pas les passages manqués.</p></figcaption></figure>
+<figure class="step"><a href="../images/monitoring/09-log-cron.jpg" target="_blank"><img src="../images/monitoring/09-log-cron.jpg" alt="cron l&#x27;a fait tout seul" loading="lazy"></a><figcaption><b class="st">cron l'a fait tout seul</b><p><code>19:20:02 CROND[5127]: (root) CMD</code> : cron a lancé le script en root. <code>19:20:03 CMDEND</code> : fini une seconde plus tard, la seconde que <code>vmstat 1 2</code> attend.</p></figcaption></figure>
+<figure class="step"><a href="../images/monitoring/11-message-cron-1920.jpg" target="_blank"><img src="../images/monitoring/11-message-cron-1920.jpg" alt="(somewhere)" loading="lazy"></a><figcaption><b class="st">(somewhere)</b><p>Le message de 19:20, reçu sur le PC. <code>(somewhere)</code> au lieu de <code>(pts/2)</code> : cron n'a aucun terminal, c'est la preuve visible que c'est lui qui l'a envoyé. <code>User log: 2</code> correspond à <code>who</code> ; <code>Sudo</code> est passé de 47 à 49 avec mes deux nouveaux <code>sudo</code>.</p></figcaption></figure>
+<h3 class="ph3" id="p7-stop-fr">5. L'arrêter sans le modifier</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo systemctl stop crond
+sudo systemctl disable crond
+# … 19:30 goes by …
+sudo systemctl enable --now crond
+systemctl is-active crond
+sudo grep monitoring /var/log/cron | tail -4</code></pre><ul><li><code>stop</code> arrêter cron maintenant</li><li><code>disable</code> ne pas le relancer au prochain démarrage</li><li><code>enable --now</code> les deux à la fois : activer au démarrage et lancer maintenant</li></ul></div>
+<figure class="step"><a href="../images/monitoring/10-stop-enable.jpg" target="_blank"><img src="../images/monitoring/10-stop-enable.jpg" alt="Arrêté, puis relancé" loading="lazy"></a><figcaption><b class="st">Arrêté, puis relancé</b><p><code>Created symlink …</code> : <code>enable</code> crée ce lien seulement s'il manquait, donc cron était bien désactivé. Puis de nouveau <code>active</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/monitoring/13-log-sans-1930.jpg" target="_blank"><img src="../images/monitoring/13-log-sans-1930.jpg" alt="Le trou est la preuve" loading="lazy"></a><figcaption><b class="st">Le trou est la preuve</b><p>Le journal montre 19:20, puis <b>rien à 19:30</b> : pendant que crond était arrêté, le script n'a pas été lancé, et le fichier n'a pas changé d'un seul caractère.</p></figcaption></figure>
+<div class="call tip"><b>✅ L'étape 7 en un tableau :</b> 12 valeurs, aucune erreur → test à la main · sur tous les terminaux → session du PC + VS Code · au démarrage → <code>@reboot</code> · toutes les 10 minutes → <code>*/10 * * * *</code>, <code>/var/log/cron</code> à 19:20 · envoyé par cron → <code>(somewhere)</code> · arrêté sans modifier → <code>systemctl stop crond</code>, aucune ligne à 19:30.</div></div></section><div class="pn"><a href="06-firewall.html"><small>← Previous</small>Firewall</a><a class="r" href="08-submission.html"><small>Next →</small>Submission</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
