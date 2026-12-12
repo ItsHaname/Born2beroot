@@ -91,7 +91,7 @@
 </tr>
 <tr>
 <td><strong>Step 6: firewall</strong></td>
-<td>if 4242 is not allowed, the packets are dropped (<em>Connection timed out</em>)</td>
+<td>if 4242 is not allowed, the packets are refused (<em>Connection reset</em> through VirtualBox)</td>
 <td>open <code>4242/tcp</code> from the VM window</td>
 </tr>
 </tbody>
@@ -113,6 +113,10 @@
 <tr>
 <td><em>Connection refused</em></td>
 <td>nothing listens: sshd stopped, wrong port, or no VirtualBox rule</td>
+</tr>
+<tr>
+<td><em>Connection reset</em> right after connecting</td>
+<td>the firewall rejects port 4242, or nothing listens on the guest port</td>
 </tr>
 <tr>
 <td><em>Connection timed out</em></td>
@@ -217,7 +221,7 @@
 </tr>
 <tr>
 <td><strong>Étape 6 : pare-feu</strong></td>
-<td>si 4242 n'est pas autorisé, les paquets sont jetés (<em>Connection timed out</em>)</td>
+<td>si 4242 n'est pas autorisé, les paquets sont refusés (<em>Connection reset</em> à travers VirtualBox)</td>
 <td>ouvrir <code>4242/tcp</code> depuis la fenêtre de la VM</td>
 </tr>
 </tbody>
@@ -239,6 +243,10 @@
 <tr>
 <td><em>Connection refused</em></td>
 <td>personne n'écoute : sshd arrêté, mauvais port, ou pas de règle VirtualBox</td>
+</tr>
+<tr>
+<td><em>Connection reset</em> juste après la connexion</td>
+<td>le pare-feu refuse le port 4242, ou personne n'écoute sur le port invité</td>
 </tr>
 <tr>
 <td><em>Connection timed out</em></td>

@@ -6,8 +6,8 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v6M15 9v6M9 15v6"/></svg></div><div><div class="lbl">Step 6</div><h1>Firewall</h1></div></div>
 <p class="lead">firewalld with a default-deny zone: only 4242 open.</p>
-<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#what-a-firewall-does">What a firewall does</a><a href="#the-linux-firewall-stack">The Linux firewall stack</a><a href="#firewalld-in-detail">firewalld in detail</a><a href="#the-path-of-a-packet">The path of a packet</a><a href="#reject-or-drop">Reject or drop</a><a href="#runtime-permanent-and-reload">Runtime, permanent and reload</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-a-firewall-does">What a firewall does</h3>
-<p>On a network, data travels in <strong>packets</strong>. Each packet carries a label: source IP, destination IP, <strong>protocol</strong> and <strong>destination port</strong>. A firewall reads that label and decides for each packet: <strong>accept</strong>, <strong>reject</strong> (telling the sender) or <strong>drop</strong> (silently).</p>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#what-a-firewall-does">What a firewall does</a><a href="#one-real-filter-netfilter">One real filter: Netfilter</a><a href="#the-path-of-a-packet">The path of a packet</a><a href="#zones-and-services">Zones and services</a><a href="#runtime-and-permanent">Runtime and permanent</a><a href="#reject-or-drop">Reject or drop</a><a href="#the-full-path-of-my-ssh">The full path of my SSH</a><a href="#the-essentials-in-10-points">The essentials in 10 points</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-a-firewall-does">What a firewall does</h3>
+<p>On a network, data travels in <strong>packets</strong>. Each packet carries a label: source IP, destination IP, <strong>protocol</strong> and <strong>destination port</strong>. A firewall reads that label and decides for each packet: <strong>accept</strong>, <strong>reject</strong> (telling the sender) or <strong>drop</strong> (saying nothing).</p>
 <table>
 <thead>
 <tr>
@@ -29,101 +29,250 @@
 </tr>
 <tr>
 <td><strong>ICMP</strong></td>
-<td>control messages, no port</td>
-<td>ping</td>
+<td>control and error messages, no port</td>
+<td>ping, "refused"</td>
 </tr>
 </tbody>
 </table>
-<p>Only <strong>incoming</strong> traffic is filtered here; outgoing connections (like <code>dnf</code> downloading packages) are allowed. Their answers come back because the firewall is <strong>stateful</strong>: it remembers open connections and accepts packets that belong to an established one. Only <strong>new</strong> incoming connections are checked.</p>
-<p>The right policy is <strong>default deny</strong>: everything is closed, and only what is needed is opened. Every open port is a door, part of the network <strong>attack surface</strong>.</p>
-<h3 id="the-linux-firewall-stack">The Linux firewall stack</h3>
-<p>There is only <strong>one</strong> real filter, in the kernel; the other names are tools that feed it rules:</p>
+<p>Here, <strong>incoming</strong> traffic is filtered. Outgoing connections (like <code>dnf</code> downloading packages) are allowed, and their answers come back because the firewall <strong>remembers</strong> open connections (<em>stateful</em>). Only <strong>new</strong> incoming connections are checked.</p>
+<p>The right policy is <strong>default deny</strong>: everything is closed, and only what is needed is opened. Every open port is a possible way in.</p>
+<p>The firewall controls <strong>who can reach</strong> the machine. SELinux controls <strong>what each program may do</strong> once inside. Two independent controls, and both are needed.</p>
+<h3 id="one-real-filter-netfilter">One real filter: Netfilter</h3>
+<p>There is only <strong>one</strong> real filter, inside the Linux kernel: <strong>Netfilter</strong>. Every other name is a tool that feeds it rules.</p>
 <table>
 <thead>
 <tr>
-<th>Layer</th>
+<th>Tool</th>
 <th>Role</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><strong>Netfilter</strong></td>
-<td>the filter inside the kernel: hooks where every packet is examined</td>
+<td>the filter in the kernel: "hooks" where every packet is examined</td>
 </tr>
 <tr>
 <td><strong>nftables</strong> (<code>nft</code>)</td>
-<td>the modern language for Netfilter rules, replacing iptables</td>
+<td>the modern tool that writes rules into Netfilter</td>
 </tr>
 <tr>
 <td><strong>iptables</strong></td>
-<td>the older language, no longer installed by default on Rocky 10</td>
+<td>the older tool. On Rocky 10 it is really <code>iptables-nft</code>, which translates to nftables</td>
 </tr>
 <tr>
 <td><strong>firewalld</strong></td>
-<td>a service on top of nftables: zones, services, ports, changes without cutting connections (Red Hat family)</td>
+<td>a manager (Red Hat family): zones, services, ports. It generates nftables rules</td>
 </tr>
 <tr>
 <td><strong>UFW</strong></td>
-<td>"Uncomplicated Firewall", the simple equivalent on Debian/Ubuntu</td>
+<td>the simple manager of Debian/Ubuntu. It goes through iptables</td>
 </tr>
 </tbody>
 </table>
-<p>The firewall controls <strong>who can reach</strong> the machine; SELinux controls <strong>what each program may do</strong> once inside. Two independent layers: <strong>defence in depth</strong>.</p>
-<h3 id="firewalld-in-detail">firewalld in detail</h3>
-<p>A <strong>zone</strong> is a trust level given to a network interface. <code>drop</code> and <code>block</code> refuse everything, <code>trusted</code> accepts everything, and <strong><code>public</code></strong>, the default on Rocky, only lets listed services through. My interface <code>enp0s3</code> is in <code>public</code>.</p>
-<p>Inside a zone, one can open a <strong>service</strong> (a named group of ports defined in <code>/usr/lib/firewalld/services/</code>, e.g. <code>ssh</code> = 22/tcp, <code>http</code> = 80/tcp) or a raw <strong>port</strong> (<code>4242/tcp</code>). The <code>ssh</code> service would open 22, so the raw port 4242 is used instead.</p>
-<p>On Rocky, the <code>public</code> zone opens <code>ssh</code>, <code>cockpit</code> (web admin on 9090) and <code>dhcpv6-client</code> by default. They must be <strong>removed</strong> so that only 4242 remains.</p>
-<p>firewalld keeps two configurations: <strong>runtime</strong> (applied now, lost at reboot) and <strong>permanent</strong> (saved in <code>/etc/firewalld/</code>, loaded at boot). A change with <code>--permanent</code> needs <code>firewall-cmd --reload</code> to apply. This makes testing safe: if a rule locks me out, a reboot restores the saved configuration.</p>
-<p>firewalld is a <strong>systemd</strong> service: <code>systemctl enable</code> makes it start at every boot, as the subject requires.</p>
-<h3 id="the-path-of-a-packet">The path of a packet</h3>
-<p>When I type <code>ssh &lt;login&gt;@localhost -p 4242</code> on the host, the packet crosses several gates before reaching sshd:</p>
+<p><strong>What does firewalld call?</strong> firewalld is not another kind of firewall. It filters nothing itself. It writes <strong>nftables</strong> rules, and nftables loads them into Netfilter. nftables is its <strong>backend</strong>: the tool it uses underneath. It shows in <code>/etc/firewalld/firewalld.conf</code>: <code>FirewallBackend=nftables</code>.</p>
+<pre><code>firewall-cmd  →  firewalld  →  nftables  →  Netfilter (kernel)
+ufw                          →  iptables  →  nftables  →  Netfilter
+</code></pre>
+<p><strong>Example on my VM:</strong></p>
 <ol>
-<li><strong>VirtualBox NAT</strong>: the port forwarding rule sends host port 4242 to the VM's port 4242. Without the rule, the packet never enters the VM.</li>
-<li><strong>Netfilter / firewalld</strong>: the <code>public</code> zone checks the destination port. 4242/tcp is allowed, so the packet passes.</li>
-<li><strong>sshd</strong> must be listening on 4242, which SELinux only permits because the port carries the <code>ssh_port_t</code> label.</li>
-<li><strong>PAM</strong> then checks the password, and <code>PermitRootLogin no</code> refuses root.</li>
+<li>I type <code>firewall-cmd --permanent --add-port=4242/tcp</code>, then <code>--reload</code>.</li>
+<li>firewalld receives the order and translates it into an nftables rule: <code>tcp dport 4242 accept</code>.</li>
+<li>firewalld hands the rule to nftables (libnftables library).</li>
+<li>nftables loads it into Netfilter, in the kernel.</li>
+<li>Netfilter applies the rule to every packet.</li>
 </ol>
-<p>When something fails, testing each gate in this order finds the culprit quickly: is the service listening (<code>ss</code>)? is the port open (<code>firewall-cmd</code>)? does the forwarding rule exist (VirtualBox settings)? is SELinux blocking (<code>ausearch</code>)?</p>
-<h3 id="reject-or-drop">Reject or drop</h3>
-<p>For a closed port, firewalld <strong>rejects</strong> by default: the sender immediately receives "connection refused" (or an ICMP message). The <code>drop</code> zone instead says nothing, and the client waits until a timeout. Dropping hides the machine a little better from scanners; rejecting makes problems faster to diagnose. On this server the difference is small; what matters is that only one port answers.</p>
-<h3 id="runtime-permanent-and-reload">Runtime, permanent and reload</h3>
+<p>firewalld decides the rules. nftables installs them in the kernel.</p>
+<p><img alt="Who talks to whom: from the command to the kernel (diagram in French)" src="../images/firewall/schemas/pile-pare-feu.png" /></p>
+<p><strong>What about pfSense?</strong> pfSense does not run on Linux but on <strong>FreeBSD</strong>, another system with another kernel. Netfilter only exists in Linux. FreeBSD has its own filter: <strong>pf</strong> (<em>Packet Filter</em>), hence the name pfSense. Same idea as firewalld (a manager that writes rules), different engine.</p>
+<pre><code>Linux (my Rocky VM)  :  firewall-cmd → firewalld → nftables → Netfilter
+FreeBSD (pfSense)    :  web interface → pfSense → pf.conf → pf
+</code></pre>
+<h3 id="the-path-of-a-packet">The path of a packet</h3>
+<p>Inside the kernel, every packet goes through <strong>hooks</strong>, always in the same order:</p>
+<p><img alt="The path of a packet in Netfilter (diagram in French)" src="../images/firewall/schemas/trajet-netfilter.png" /></p>
+<ul>
+<li>A <strong>hook</strong> holds <strong>chains</strong>. A chain is a list of <strong>rules</strong>.</li>
+<li>A rule = a <strong>condition</strong> (port, protocol, state…) + an <strong>action</strong>: ACCEPT, REJECT, DROP or LOG.</li>
+<li>Rules are read <strong>in order</strong>. The <strong>first</strong> one that matches decides.</li>
+<li>If none matches, the chain's <strong>default policy</strong> decides.</li>
+<li>iptables vocabulary: rules are grouped in <strong>tables</strong>. <code>filter</code> filters (INPUT, FORWARD, OUTPUT); <code>nat</code> rewrites addresses (PREROUTING, OUTPUT, POSTROUTING); <code>mangle</code> and <code>raw</code> are for special cases.</li>
+</ul>
+<p><strong>Connection tracking (conntrack)</strong> gives every packet a state:</p>
 <table>
 <thead>
 <tr>
-<th>Command style</th>
-<th>Applies</th>
-<th>Survives reboot</th>
+<th>State</th>
+<th>Meaning</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>firewall-cmd --add-port=…</code></td>
-<td>immediately</td>
-<td>no</td>
+<td><strong>NEW</strong></td>
+<td>first packet of a new connection: this one is checked</td>
 </tr>
 <tr>
-<td><code>firewall-cmd --permanent --add-port=…</code></td>
-<td>after <code>--reload</code></td>
-<td>yes</td>
+<td><strong>ESTABLISHED</strong></td>
+<td>packet of an already accepted connection: goes straight through</td>
 </tr>
 <tr>
-<td><code>firewall-cmd --runtime-to-permanent</code></td>
-<td>saves the current runtime</td>
-<td>yes</td>
+<td><strong>RELATED</strong></td>
+<td>packet linked to a known connection (e.g. an ICMP error)</td>
+</tr>
+<tr>
+<td><strong>INVALID</strong></td>
+<td>packet that matches nothing: dropped</td>
 </tr>
 </tbody>
 </table>
-<p>A common surprise: a rule added only with <code>--permanent</code> "does not work" because <code>--reload</code> was forgotten; a rule added without it "disappears" after a reboot.</p>
-<h3 id="checking-it">Checking it</h3>
-<pre><code>sudo systemctl is-enabled firewalld   # enabled
-sudo systemctl is-active firewalld    # active
-sudo firewall-cmd --get-active-zones  # public: enp0s3
-sudo firewall-cmd --list-all          # services: (none)  ports: 4242/tcp
-sudo nft list ruleset | less          # the real rules generated in the kernel
+<p><strong>The same rule in three languages:</strong></p>
+<pre><code>iptables -A INPUT -p tcp --dport 4242 -m conntrack --ctstate NEW -j ACCEPT
+nft add rule inet filter input tcp dport 4242 ct state new accept
+firewall-cmd --permanent --add-port=4242/tcp
 </code></pre>
-<p><code>--list-all</code> must show no services and a single port. Any leftover <code>ssh</code>, <code>cockpit</code> or <code>dhcpv6-client</code> is a door left open.</p></article></div>
-<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#what-a-firewall-does-fr">Ce que fait un pare-feu</a><a href="#the-linux-firewall-stack-fr">La pile du pare-feu Linux</a><a href="#firewalld-in-detail-fr">firewalld en détail</a><a href="#the-path-of-a-packet-fr">Le trajet d'un paquet</a><a href="#reject-or-drop-fr">Rejeter ou ignorer</a><a href="#runtime-permanent-and-reload-fr">Runtime, permanent et reload</a><a href="#checking-it-fr">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="what-a-firewall-does-fr">Ce que fait un pare-feu</h3>
-<p>Sur un réseau, les données voyagent en <strong>paquets</strong>. Chaque paquet porte une étiquette : IP source, IP de destination, <strong>protocole</strong> et <strong>port de destination</strong>. Un pare-feu lit cette étiquette et décide pour chaque paquet : <strong>accepter</strong>, <strong>rejeter</strong> (en prévenant l'expéditeur) ou <strong>ignorer</strong> (drop, en silence).</p>
+<p><strong>In 5 sentences:</strong></p>
+<ol>
+<li>Every incoming packet first goes through <strong>PREROUTING</strong>.</li>
+<li>The kernel asks: is this packet <strong>for me</strong>?</li>
+<li>Yes → <strong>INPUT</strong> → the program (sshd). No → <strong>FORWARD</strong> → <strong>POSTROUTING</strong>.</li>
+<li>My answers leave through <strong>OUTPUT</strong> → <strong>POSTROUTING</strong>.</li>
+<li>In INPUT, the <strong>first matching rule</strong> wins. Netfilter filters, firewalld writes the rules, INPUT decides for 4242.</li>
+</ol>
+<h3 id="zones-and-services">Zones and services</h3>
+<p>One example: a packet reaches my VM.</p>
+<p><strong>Step 1: the packet comes in through a network card.</strong> My VM has a network card called <code>enp0s3</code>. Everything from outside comes in there.</p>
+<p><strong>Step 2: firewalld looks at that card's zone.</strong> firewalld put <code>enp0s3</code> in a list of rules called <strong>public</strong>. That list is a <strong>zone</strong>. So every packet arriving on <code>enp0s3</code> is checked against the public list.</p>
+<p><strong>Step 3: firewalld reads the public list.</strong></p>
+<pre><code>allowed : port 22, port 9090, port 546, port 4242
+everything else : refused
+</code></pre>
+<p><strong>Step 4: the decision.</strong></p>
+<pre><code>packet for port 4242  →  in the list      →  accepted
+packet for port 80    →  not in the list  →  refused
+packet for port 22    →  in the list      →  accepted   ← problem
+</code></pre>
+<p><strong>And what is a "service"?</strong> firewalld does not always write numbers in the list. Sometimes it writes a name:</p>
+<pre><code>ssh            =  port 22
+cockpit        =  port 9090
+dhcpv6-client  =  port 546
+</code></pre>
+<p>That name is a <strong>service</strong>: just a shortcut for a port number, defined in a small file (<code>/usr/lib/firewalld/services/ssh.xml</code> → 22/tcp). That is why the list shows:</p>
+<pre><code>services: cockpit dhcpv6-client ssh    ← names (22, 9090, 546)
+ports: 4242/tcp                        ← a number written directly
+</code></pre>
+<p><strong>Why is it a problem?</strong> The subject says only port 4242 may be open. The list still opens 22, 9090 and 546, so the 3 names must be removed. Only 4242 will remain.</p>
+<ul>
+<li>A <strong>zone</strong> is a list of rules attached to a network card.</li>
+<li>A <strong>service</strong> is a name that means a port (ssh = 22).</li>
+<li>The goal: the public list allows only 4242.</li>
+</ul>
+<h3 id="runtime-and-permanent">Runtime and permanent</h3>
+<p>firewalld keeps <strong>two copies</strong> of the public list:</p>
+<pre><code>RUNTIME copy    →  in memory   →  the one filtering right now
+PERMANENT copy  →  in a file   →  /etc/firewalld/zones/public.xml
+</code></pre>
+<p>At boot, firewalld reads the file (permanent) and copies it into memory (runtime).</p>
+<p><strong>Example: removing the ssh service, 3 ways.</strong></p>
+<p><strong>Way 1: without <code>--permanent</code></strong> ❌</p>
+<pre><code>sudo firewall-cmd --remove-service=ssh
+</code></pre>
+<pre><code>runtime    : ssh removed  → port 22 closed right away
+permanent  : ssh still there
+</code></pre>
+<p>After a reboot, firewalld reads the file again and port 22 is open again.</p>
+<p><strong>Way 2: with <code>--permanent</code> only</strong> ❌</p>
+<pre><code>sudo firewall-cmd --permanent --remove-service=ssh
+</code></pre>
+<pre><code>runtime    : ssh still there → port 22 still open now
+permanent  : ssh removed
+</code></pre>
+<p>The change is saved, but not active yet.</p>
+<p><strong>Way 3: <code>--permanent</code>, then <code>--reload</code></strong> ✅</p>
+<pre><code>sudo firewall-cmd --permanent --remove-service=ssh
+sudo firewall-cmd --reload
+</code></pre>
+<pre><code>runtime    : ssh removed
+permanent  : ssh removed
+</code></pre>
+<p><code>--reload</code> reads the file again and copies it into memory. Both copies match: active now and after a reboot.</p>
+<p><strong>Seeing both copies:</strong></p>
+<pre><code>sudo firewall-cmd --list-all               ← runtime copy
+sudo firewall-cmd --permanent --list-all   ← permanent copy
+</code></pre>
+<ul>
+<li><strong>Runtime</strong> = what filters now, lost at reboot.</li>
+<li><strong>Permanent</strong> = what is written in the file, used at boot.</li>
+<li>In this project: always <code>--permanent</code>, then <code>--reload</code>.</li>
+</ul>
+<h3 id="reject-or-drop">Reject or drop</h3>
+<p>When a packet is not in the list, firewalld must refuse it. There are two ways. Example: from another PC, someone tries port 80 on my VM.</p>
+<p><strong>REJECT</strong></p>
+<pre><code>client                         VM
+  |  --- SYN (port 80) -------&gt;  |   not in the list
+  |  &lt;-- &quot;refused&quot; (ICMP) -----  |   the VM answers
+  |
+  error right away: No route to host
+</code></pre>
+<p>The VM answers with a short "refused" message, sent with <strong>ICMP</strong>, the protocol for network error messages. The client knows at once that it is closed.</p>
+<p><strong>DROP</strong></p>
+<pre><code>client                         VM
+  |  --- SYN (port 80) -------&gt;  |   not in the list
+  |                              |   the VM throws it away, no answer
+  |  --- SYN (retry) ---------&gt;  |
+  |  --- SYN (retry) ---------&gt;  |
+  |
+  after a long time: Connection timed out
+</code></pre>
+<p>The VM says nothing. The client cannot tell if the machine exists. It retries, waits, then gives up.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Does the VM answer?</th>
+<th>The client sees</th>
+<th>Speed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>REJECT</strong></td>
+<td>yes, "refused"</td>
+<td>No route to host</td>
+<td>right away</td>
+</tr>
+<tr>
+<td><strong>DROP</strong></td>
+<td>no, nothing</td>
+<td>Connection timed out</td>
+<td>after a long time</td>
+</tr>
+</tbody>
+</table>
+<p><strong>My VM:</strong> the public zone <strong>rejects</strong> by default (<code>target: default</code> in <code>firewall-cmd --list-all</code>).</p>
+<p><strong>With VirtualBox:</strong> from my PC I go through VirtualBox NAT (<code>127.0.0.1:4242</code>). VirtualBox sits in the middle: it receives the VM's "refused" and closes the connection itself. The message can then be <code>Connection reset</code> or <code>Connection closed</code>. That is normal.</p>
+<h3 id="the-full-path-of-my-ssh">The full path of my SSH</h3>
+<p>When I type <code>ssh haait-ba@localhost -p 4242</code> on my PC, the packet crosses several gates before reaching sshd:</p>
+<ol>
+<li><strong>VirtualBox NAT</strong>: the forwarding rule sends the PC's port 4242 to the VM's port 4242. Without the rule, the packet never enters the VM.</li>
+<li><strong>Netfilter / firewalld</strong>: the public zone checks the destination port. 4242/tcp is allowed, the packet passes.</li>
+<li><strong>sshd</strong> must listen on 4242, which SELinux allows only because the port carries the <code>ssh_port_t</code> label.</li>
+<li><strong>PAM</strong> checks the password, and <code>PermitRootLogin no</code> refuses root.</li>
+</ol>
+<p>When something fails, testing each gate in this order finds the culprit fast: is the service listening (<code>ss</code>)? is the port open (<code>firewall-cmd</code>)? does the VirtualBox rule exist? is SELinux blocking (<code>ausearch</code>)?</p>
+<h3 id="the-essentials-in-10-points">The essentials in 10 points</h3>
+<ol>
+<li>The firewall decides which packets come in. The real filtering is done by <strong>Netfilter</strong>, in the kernel.</li>
+<li><strong>firewalld</strong> is a daemon. <code>firewall-cmd</code> talks to it over D-Bus, and it translates into <strong>nftables</strong> rules.</li>
+<li>A packet for the VM goes through <strong>PREROUTING</strong>, then <strong>INPUT</strong>. The decision is made in INPUT.</li>
+<li><strong>conntrack</strong>: only the first packet (NEW) is checked; the next ones (ESTABLISHED) go through.</li>
+<li><strong>Default deny</strong>, open only 4242/tcp.</li>
+<li><strong>Firewall ≠ SELinux</strong>: one filters packets, the other filters what programs do. Both are needed.</li>
+<li><strong>Zone</strong>: a list of rules attached to a network card. <code>enp0s3</code> is in <code>public</code>.</li>
+<li><strong>Runtime / permanent</strong>: always <code>--permanent</code>, then <code>--reload</code>.</li>
+<li><strong>Reject / drop</strong>: reject answers "refused", drop answers nothing. The public zone rejects.</li>
+<li><strong>The proof</strong>: <code>--list-all</code> (no services, ports 4242/tcp), <code>nft list ruleset</code> (the real rule), no rule for port 22.</li>
+</ol></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#ce-que-fait-un-pare-feu">Ce que fait un pare-feu</a><a href="#un-seul-vrai-filtre-netfilter">Un seul vrai filtre : Netfilter</a><a href="#le-trajet-d-un-paquet">Le trajet d'un paquet</a><a href="#zones-et-services">Zones et services</a><a href="#runtime-et-permanent">Runtime et permanent</a><a href="#reject-ou-drop">Reject ou drop</a><a href="#le-chemin-complet-de-mon-ssh">Le chemin complet de mon SSH</a><a href="#l-essentiel-en-10-points">L'essentiel en 10 points</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="ce-que-fait-un-pare-feu">Ce que fait un pare-feu</h3>
+<p>Sur un réseau, les données voyagent en <strong>paquets</strong>. Chaque paquet porte une étiquette : IP source, IP destination, <strong>protocole</strong> et <strong>port de destination</strong>. Le pare-feu lit cette étiquette et décide pour chaque paquet : <strong>accepter</strong>, <strong>rejeter</strong> (en prévenant l'envoyeur) ou <strong>jeter</strong> (sans rien dire).</p>
 <table>
 <thead>
 <tr>
@@ -140,102 +289,299 @@ sudo nft list ruleset | less          # the real rules generated in the kernel
 </tr>
 <tr>
 <td><strong>UDP</strong></td>
-<td>sans connexion, rapide, sans garantie</td>
+<td>pas de connexion, rapide, sans garantie</td>
 <td>DNS, DHCP</td>
 </tr>
 <tr>
 <td><strong>ICMP</strong></td>
-<td>messages de contrôle, sans port</td>
-<td>ping</td>
+<td>messages de contrôle et d'erreur, pas de port</td>
+<td>ping, « refusé »</td>
 </tr>
 </tbody>
 </table>
-<p>Ici, seul le trafic <strong>entrant</strong> est filtré ; les connexions sortantes (comme <code>dnf</code> qui télécharge des paquets) sont autorisées. Leurs réponses reviennent parce que le pare-feu est <strong>à états</strong> (stateful) : il se souvient des connexions ouvertes et accepte les paquets qui appartiennent à une connexion établie. Seules les <strong>nouvelles</strong> connexions entrantes sont vérifiées.</p>
-<p>La bonne politique est le <strong>refus par défaut</strong> : tout est fermé, et on n'ouvre que le nécessaire. Chaque port ouvert est une porte, une partie de la <strong>surface d'attaque</strong> réseau.</p>
-<h3 id="the-linux-firewall-stack-fr">La pile du pare-feu Linux</h3>
-<p>Il n'y a qu'<strong>un seul</strong> vrai filtre, dans le noyau ; les autres noms sont des outils qui lui fournissent des règles :</p>
+<p>Ici, on filtre ce qui <strong>entre</strong>. Les connexions qui sortent (comme <code>dnf</code> qui télécharge) sont autorisées, et leurs réponses reviennent, parce que le pare-feu a une <strong>mémoire</strong> des connexions ouvertes (<em>stateful</em>). Seules les <strong>nouvelles</strong> connexions entrantes sont vérifiées.</p>
+<p>La bonne règle est <strong>tout refuser par défaut</strong> : tout est fermé, et on ouvre seulement ce qui est nécessaire. Chaque port ouvert est une porte d'entrée possible.</p>
+<p>Le pare-feu contrôle <strong>qui peut joindre</strong> la machine. SELinux contrôle <strong>ce que chaque programme a le droit de faire</strong> une fois dedans. Ce sont deux contrôles indépendants, et il faut les deux.</p>
+<h3 id="un-seul-vrai-filtre-netfilter">Un seul vrai filtre : Netfilter</h3>
+<p>Il n'y a qu'<strong>un seul</strong> vrai filtre, dans le noyau Linux : <strong>Netfilter</strong>. Tous les autres noms sont des outils qui lui donnent des règles.</p>
 <table>
 <thead>
 <tr>
-<th>Couche</th>
+<th>Outil</th>
 <th>Rôle</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><strong>Netfilter</strong></td>
-<td>le filtre dans le noyau : des points d'accroche où chaque paquet est examiné</td>
+<td>le filtre dans le noyau : des « crochets » où chaque paquet est examiné</td>
 </tr>
 <tr>
 <td><strong>nftables</strong> (<code>nft</code>)</td>
-<td>le langage moderne des règles Netfilter, qui remplace iptables</td>
+<td>l'outil moderne qui écrit les règles dans Netfilter</td>
 </tr>
 <tr>
 <td><strong>iptables</strong></td>
-<td>l'ancien langage, plus installé par défaut sur Rocky 10</td>
+<td>l'ancien outil. Sur Rocky 10, c'est en fait <code>iptables-nft</code>, qui traduit en nftables</td>
 </tr>
 <tr>
 <td><strong>firewalld</strong></td>
-<td>un service au-dessus de nftables : zones, services, ports, changements sans couper les connexions (famille Red Hat)</td>
+<td>un gestionnaire (famille Red Hat) : zones, services, ports. Il génère des règles nftables</td>
 </tr>
 <tr>
 <td><strong>UFW</strong></td>
-<td>« Uncomplicated Firewall », l'équivalent simple sur Debian/Ubuntu</td>
+<td>le gestionnaire simple de Debian/Ubuntu. Il passe par iptables</td>
 </tr>
 </tbody>
 </table>
-<p>Le pare-feu contrôle <strong>qui peut joindre</strong> la machine ; SELinux contrôle <strong>ce que chaque programme peut faire</strong> une fois à l'intérieur. Deux couches indépendantes : la <strong>défense en profondeur</strong>.</p>
-<h3 id="firewalld-in-detail-fr">firewalld en détail</h3>
-<p>Une <strong>zone</strong> est un niveau de confiance donné à une interface réseau. <code>drop</code> et <code>block</code> refusent tout, <code>trusted</code> accepte tout, et <strong><code>public</code></strong>, la zone par défaut sur Rocky, ne laisse passer que les services listés. Mon interface <code>enp0s3</code> est dans <code>public</code>.</p>
-<p>Dans une zone, on peut ouvrir un <strong>service</strong> (un groupe de ports nommé, défini dans <code>/usr/lib/firewalld/services/</code>, par ex. <code>ssh</code> = 22/tcp, <code>http</code> = 80/tcp) ou un <strong>port</strong> brut (<code>4242/tcp</code>). Le service <code>ssh</code> ouvrirait le 22, c'est donc le port brut 4242 qui est utilisé.</p>
-<p>Sur Rocky, la zone <code>public</code> ouvre par défaut <code>ssh</code>, <code>cockpit</code> (administration web sur le 9090) et <code>dhcpv6-client</code>. Il faut les <strong>retirer</strong> pour qu'il ne reste que le 4242.</p>
-<p>firewalld garde deux configurations : <strong>runtime</strong> (appliquée tout de suite, perdue au redémarrage) et <strong>permanent</strong> (enregistrée dans <code>/etc/firewalld/</code>, chargée au démarrage). Un changement fait avec <code>--permanent</code> a besoin de <code>firewall-cmd --reload</code> pour s'appliquer. Cela rend les tests sans risque : si une règle m'enferme dehors, un redémarrage restaure la configuration enregistrée.</p>
-<p>firewalld est un service <strong>systemd</strong> : <code>systemctl enable</code> le fait démarrer à chaque boot, comme l'exige le sujet.</p>
-<h3 id="the-path-of-a-packet-fr">Le trajet d'un paquet</h3>
-<p>Quand je tape <code>ssh &lt;login&gt;@localhost -p 4242</code> sur l'hôte, le paquet traverse plusieurs portes avant d'atteindre sshd :</p>
+<p><strong>firewalld appelle quoi ?</strong> firewalld n'est pas un autre type de pare-feu. Il ne filtre rien lui-même. Il écrit des règles <strong>nftables</strong>, et nftables les charge dans Netfilter. On dit que nftables est son <strong>backend</strong> : l'outil qu'il utilise en dessous. On le voit dans <code>/etc/firewalld/firewalld.conf</code> : <code>FirewallBackend=nftables</code>.</p>
+<pre><code>firewall-cmd  →  firewalld  →  nftables  →  Netfilter (noyau)
+ufw                          →  iptables  →  nftables  →  Netfilter
+</code></pre>
+<p><strong>Exemple avec ma VM :</strong></p>
 <ol>
-<li><strong>NAT de VirtualBox</strong> : la règle de redirection envoie le port 4242 de l'hôte vers le port 4242 de la VM. Sans cette règle, le paquet n'entre jamais dans la VM.</li>
-<li><strong>Netfilter / firewalld</strong> : la zone <code>public</code> vérifie le port de destination. 4242/tcp est autorisé, le paquet passe.</li>
-<li><strong>sshd</strong> doit écouter sur le 4242, ce que SELinux ne permet que parce que le port porte l'étiquette <code>ssh_port_t</code>.</li>
-<li><strong>PAM</strong> vérifie ensuite le mot de passe, et <code>PermitRootLogin no</code> refuse root.</li>
+<li>Je tape <code>firewall-cmd --permanent --add-port=4242/tcp</code> puis <code>--reload</code>.</li>
+<li>firewalld reçoit l'ordre et le traduit en règle nftables : <code>tcp dport 4242 accept</code>.</li>
+<li>firewalld donne cette règle à nftables (bibliothèque libnftables).</li>
+<li>nftables la charge dans Netfilter, dans le noyau.</li>
+<li>Netfilter applique la règle à chaque paquet.</li>
 </ol>
-<p>Quand quelque chose échoue, tester chaque porte dans cet ordre trouve vite le coupable : le service écoute-t-il (<code>ss</code>) ? le port est-il ouvert (<code>firewall-cmd</code>) ? la règle de redirection existe-t-elle (réglages de VirtualBox) ? SELinux bloque-t-il (<code>ausearch</code>) ?</p>
-<h3 id="reject-or-drop-fr">Rejeter ou ignorer</h3>
-<p>Pour un port fermé, firewalld <strong>rejette</strong> par défaut : l'expéditeur reçoit immédiatement « connection refused » (ou un message ICMP). La zone <code>drop</code>, elle, ne dit rien, et le client attend jusqu'à l'expiration du délai. Ignorer cache un peu mieux la machine aux scanners ; rejeter permet de diagnostiquer plus vite les problèmes. Sur ce serveur, la différence est faible ; ce qui compte, c'est qu'un seul port réponde.</p>
-<h3 id="runtime-permanent-and-reload-fr">Runtime, permanent et reload</h3>
+<p>firewalld est le chef qui décide des règles. nftables est l'outil qui les installe dans le noyau.</p>
+<p><img alt="Qui parle à qui : de la commande au noyau" src="../images/firewall/schemas/pile-pare-feu.png" /></p>
+<p><strong>Et pfSense ?</strong> pfSense ne tourne pas sur Linux mais sur <strong>FreeBSD</strong>, un autre système avec un autre noyau. Netfilter n'existe que dans Linux. FreeBSD a son propre filtre : <strong>pf</strong> (<em>Packet Filter</em>), d'où le nom pfSense. Le principe est le même que firewalld (un gestionnaire qui écrit des règles), mais le moteur est différent.</p>
+<pre><code>Linux (ma VM Rocky)  :  firewall-cmd → firewalld → nftables → Netfilter
+FreeBSD (pfSense)    :  interface web → pfSense → pf.conf → pf
+</code></pre>
+<h3 id="le-trajet-d-un-paquet">Le trajet d'un paquet</h3>
+<p>Dans le noyau, chaque paquet passe par des <strong>crochets</strong> (<em>hooks</em>), toujours dans le même ordre :</p>
+<p><img alt="Le trajet d'un paquet dans Netfilter" src="../images/firewall/schemas/trajet-netfilter.png" /></p>
+<ul>
+<li>Un <strong>crochet</strong> contient des <strong>chaînes</strong>. Une chaîne est une liste de <strong>règles</strong>.</li>
+<li>Une règle = une <strong>condition</strong> (port, protocole, état…) + une <strong>action</strong> : ACCEPT, REJECT, DROP ou LOG.</li>
+<li>Les règles sont lues <strong>dans l'ordre</strong>. La <strong>première</strong> qui correspond décide.</li>
+<li>Si aucune ne correspond, c'est la <strong>politique par défaut</strong> de la chaîne qui décide.</li>
+<li>Vocabulaire iptables : les règles sont rangées en <strong>tables</strong>. <code>filter</code> filtre (INPUT, FORWARD, OUTPUT) ; <code>nat</code> change les adresses (PREROUTING, OUTPUT, POSTROUTING) ; <code>mangle</code> et <code>raw</code> servent à des cas spéciaux.</li>
+</ul>
+<p><strong>La mémoire des connexions (conntrack)</strong> donne un état à chaque paquet :</p>
 <table>
 <thead>
 <tr>
-<th>Type de commande</th>
-<th>S'applique</th>
-<th>Survit au redémarrage</th>
+<th>État</th>
+<th>Sens</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>firewall-cmd --add-port=…</code></td>
-<td>immédiatement</td>
-<td>non</td>
+<td><strong>NEW</strong></td>
+<td>premier paquet d'une nouvelle connexion : c'est lui qui est vérifié</td>
 </tr>
 <tr>
-<td><code>firewall-cmd --permanent --add-port=…</code></td>
-<td>après <code>--reload</code></td>
-<td>oui</td>
+<td><strong>ESTABLISHED</strong></td>
+<td>paquet d'une connexion déjà acceptée : il passe directement</td>
 </tr>
 <tr>
-<td><code>firewall-cmd --runtime-to-permanent</code></td>
-<td>enregistre le runtime actuel</td>
-<td>oui</td>
+<td><strong>RELATED</strong></td>
+<td>paquet lié à une connexion connue (ex. un message d'erreur ICMP)</td>
+</tr>
+<tr>
+<td><strong>INVALID</strong></td>
+<td>paquet qui ne correspond à rien : jeté</td>
 </tr>
 </tbody>
 </table>
-<p>Une surprise fréquente : une règle ajoutée seulement avec <code>--permanent</code> « ne marche pas » parce qu'on a oublié <code>--reload</code> ; une règle ajoutée sans elle « disparaît » après un redémarrage.</p>
-<h3 id="checking-it-fr">Vérification</h3>
-<pre><code>sudo systemctl is-enabled firewalld   # enabled
-sudo systemctl is-active firewalld    # active
-sudo firewall-cmd --get-active-zones  # public: enp0s3
-sudo firewall-cmd --list-all          # services: (aucun)  ports: 4242/tcp
-sudo nft list ruleset | less          # les vraies règles générées dans le noyau
+<p><strong>La même règle en trois langages :</strong></p>
+<pre><code>iptables -A INPUT -p tcp --dport 4242 -m conntrack --ctstate NEW -j ACCEPT
+nft add rule inet filter input tcp dport 4242 ct state new accept
+firewall-cmd --permanent --add-port=4242/tcp
 </code></pre>
-<p><code>--list-all</code> doit n'afficher aucun service et un seul port. Un <code>ssh</code>, <code>cockpit</code> ou <code>dhcpv6-client</code> oublié est une porte laissée ouverte.</p></article></div>
-<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/06-firewall-1.png" alt="sudo systemctl is-enabled firewalld"> --><div class="slot">Screenshot 1<small>images/06-firewall-1.png</small></div><figcaption><code>sudo systemctl is-enabled firewalld</code> · enabled</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/06-firewall-2.png" alt="sudo systemctl is-active firewalld"> --><div class="slot">Screenshot 2<small>images/06-firewall-2.png</small></div><figcaption><code>sudo systemctl is-active firewalld</code> · active</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/06-firewall-3.png" alt="sudo firewall-cmd --get-active-zones"> --><div class="slot">Screenshot 3<small>images/06-firewall-3.png</small></div><figcaption><code>sudo firewall-cmd --get-active-zones</code> · public: enp0s3</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/06-firewall-4.png" alt="sudo firewall-cmd --list-all"> --><div class="slot">Screenshot 4<small>images/06-firewall-4.png</small></div><figcaption><code>sudo firewall-cmd --list-all</code> · services: (none)  ports: 4242/tcp</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/06-firewall-5.png" alt="sudo nft list ruleset | less"> --><div class="slot">Screenshot 5<small>images/06-firewall-5.png</small></div><figcaption><code>sudo nft list ruleset | less</code> · the real rules generated in the kernel</figcaption></figure></div></section><div class="pn"><a href="05-ssh.html"><small>← Previous</small>SSH &amp; SELinux</a><a class="r" href="07-monitoring.html"><small>Next →</small>Monitoring</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
+<p><strong>À retenir en 5 phrases :</strong></p>
+<ol>
+<li>Tout paquet qui arrive passe d'abord par <strong>PREROUTING</strong>.</li>
+<li>Le noyau se pose une question : ce paquet est-il <strong>pour moi</strong> ?</li>
+<li>Oui → <strong>INPUT</strong> → le programme (sshd). Non → <strong>FORWARD</strong> → <strong>POSTROUTING</strong>.</li>
+<li>Mes réponses partent par <strong>OUTPUT</strong> → <strong>POSTROUTING</strong>.</li>
+<li>Dans INPUT, la <strong>première règle</strong> qui correspond gagne. Netfilter filtre, firewalld écrit les règles, INPUT décide pour 4242.</li>
+</ol>
+<h3 id="zones-et-services">Zones et services</h3>
+<p>Un seul exemple : un paquet arrive sur ma VM.</p>
+<p><strong>Étape 1 : le paquet arrive par une carte réseau.</strong> Ma VM a une carte réseau qui s'appelle <code>enp0s3</code>. Tout ce qui vient de l'extérieur entre par là.</p>
+<p><strong>Étape 2 : firewalld regarde la zone de cette carte.</strong> firewalld a rangé <code>enp0s3</code> dans une liste de règles qui s'appelle <strong>public</strong>. Cette liste, c'est une <strong>zone</strong>. Donc tous les paquets qui arrivent par <code>enp0s3</code> sont vérifiés avec la liste public.</p>
+<p><strong>Étape 3 : firewalld lit la liste public.</strong></p>
+<pre><code>autorisé : port 22, port 9090, port 546, port 4242
+tout le reste : refusé
+</code></pre>
+<p><strong>Étape 4 : la décision.</strong></p>
+<pre><code>paquet pour le port 4242  →  dans la liste      →  accepté
+paquet pour le port 80    →  pas dans la liste  →  refusé
+paquet pour le port 22    →  dans la liste      →  accepté   ← problème
+</code></pre>
+<p><strong>Et « service », c'est quoi ?</strong> Dans la liste, firewalld n'écrit pas toujours des numéros. Parfois il écrit un nom :</p>
+<pre><code>ssh            =  port 22
+cockpit        =  port 9090
+dhcpv6-client  =  port 546
+</code></pre>
+<p>Ce nom, c'est un <strong>service</strong>. C'est juste un raccourci pour un numéro de port, défini dans un petit fichier (<code>/usr/lib/firewalld/services/ssh.xml</code> → 22/tcp). C'est pour ça que la liste affiche :</p>
+<pre><code>services: cockpit dhcpv6-client ssh    ← des noms (22, 9090, 546)
+ports: 4242/tcp                        ← un numéro écrit directement
+</code></pre>
+<p><strong>Pourquoi c'est un problème ?</strong> Le sujet dit : seul le port 4242 doit être ouvert. Or la liste ouvre encore 22, 9090 et 546. Il faut donc enlever les 3 noms. Il restera seulement 4242.</p>
+<ul>
+<li>Une <strong>zone</strong>, c'est une liste de règles collée à une carte réseau.</li>
+<li>Un <strong>service</strong>, c'est un nom qui veut dire un port (ssh = 22).</li>
+<li>Le but : la liste public autorise seulement 4242.</li>
+</ul>
+<h3 id="runtime-et-permanent">Runtime et permanent</h3>
+<p>firewalld garde <strong>deux copies</strong> de la liste public :</p>
+<pre><code>copie RUNTIME    →  dans la mémoire   →  c'est elle qui filtre maintenant
+copie PERMANENT  →  dans un fichier   →  /etc/firewalld/zones/public.xml
+</code></pre>
+<p>Au démarrage de la VM, firewalld lit le fichier (permanent) et le copie dans la mémoire (runtime).</p>
+<p><strong>Exemple : enlever le service ssh, de 3 façons.</strong></p>
+<p><strong>Façon 1 : sans <code>--permanent</code></strong> ❌</p>
+<pre><code>sudo firewall-cmd --remove-service=ssh
+</code></pre>
+<pre><code>runtime    : ssh enlevé    → le port 22 est fermé tout de suite
+permanent  : ssh toujours là
+</code></pre>
+<p>Après un redémarrage, firewalld relit le fichier et le port 22 revient ouvert.</p>
+<p><strong>Façon 2 : avec <code>--permanent</code> seulement</strong> ❌</p>
+<pre><code>sudo firewall-cmd --permanent --remove-service=ssh
+</code></pre>
+<pre><code>runtime    : ssh toujours là → le port 22 reste ouvert maintenant
+permanent  : ssh enlevé
+</code></pre>
+<p>Le changement est enregistré, mais pas encore actif.</p>
+<p><strong>Façon 3 : <code>--permanent</code> puis <code>--reload</code></strong> ✅</p>
+<pre><code>sudo firewall-cmd --permanent --remove-service=ssh
+sudo firewall-cmd --reload
+</code></pre>
+<pre><code>runtime    : ssh enlevé
+permanent  : ssh enlevé
+</code></pre>
+<p><code>--reload</code> relit le fichier et le recopie dans la mémoire. Les deux copies sont pareilles : c'est actif maintenant et après un redémarrage.</p>
+<p><strong>Voir les deux copies :</strong></p>
+<pre><code>sudo firewall-cmd --list-all               ← copie runtime
+sudo firewall-cmd --permanent --list-all   ← copie permanent
+</code></pre>
+<ul>
+<li><strong>Runtime</strong> = ce qui filtre maintenant, perdu au redémarrage.</li>
+<li><strong>Permanent</strong> = ce qui est écrit dans le fichier, utilisé au démarrage.</li>
+<li>Dans ce projet : toujours <code>--permanent</code> puis <code>--reload</code>.</li>
+</ul>
+<h3 id="reject-ou-drop">Reject ou drop</h3>
+<p>Quand un paquet n'est pas dans la liste, firewalld doit le refuser. Il y a deux façons. Exemple : depuis un autre PC, quelqu'un essaie le port 80 de ma VM.</p>
+<p><strong>REJECT</strong></p>
+<pre><code>client                         VM
+  |  --- SYN (port 80) -------&gt;  |   pas dans la liste
+  |  &lt;-- « refusé » (ICMP) ----  |   la VM répond
+  |
+  erreur tout de suite : No route to host
+</code></pre>
+<p>La VM répond par un petit message « refusé ». Ce message utilise <strong>ICMP</strong>, le protocole des messages d'erreur réseau. Le client sait tout de suite que c'est fermé.</p>
+<p><strong>DROP</strong></p>
+<pre><code>client                         VM
+  |  --- SYN (port 80) -------&gt;  |   pas dans la liste
+  |                              |   la VM jette le paquet, ne répond rien
+  |  --- SYN (renvoi) --------&gt;  |
+  |  --- SYN (renvoi) --------&gt;  |
+  |
+  après un long moment : Connection timed out
+</code></pre>
+<p>La VM ne répond rien. Le client ne sait pas si la machine existe. Il renvoie, attend, puis abandonne.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>La VM répond ?</th>
+<th>Le client voit</th>
+<th>Vitesse</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>REJECT</strong></td>
+<td>oui, « refusé »</td>
+<td>No route to host</td>
+<td>tout de suite</td>
+</tr>
+<tr>
+<td><strong>DROP</strong></td>
+<td>non, rien</td>
+<td>Connection timed out</td>
+<td>après un long moment</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Ma VM :</strong> la zone public fait <strong>REJECT</strong> par défaut (<code>target: default</code> dans <code>firewall-cmd --list-all</code>).</p>
+<p><strong>Avec VirtualBox :</strong> depuis mon PC, je passe par le NAT de VirtualBox (<code>127.0.0.1:4242</code>). VirtualBox est au milieu : il reçoit le « refusé » de la VM et ferme lui-même la connexion. Le message peut alors être <code>Connection reset</code> ou <code>Connection closed</code>. C'est normal.</p>
+<h3 id="le-chemin-complet-de-mon-ssh">Le chemin complet de mon SSH</h3>
+<p>Quand je tape <code>ssh haait-ba@localhost -p 4242</code> sur mon PC, le paquet passe plusieurs portes avant d'arriver à sshd :</p>
+<ol>
+<li><strong>NAT VirtualBox</strong> : la règle de redirection envoie le port 4242 du PC vers le port 4242 de la VM. Sans la règle, le paquet n'entre jamais dans la VM.</li>
+<li><strong>Netfilter / firewalld</strong> : la zone public regarde le port de destination. 4242/tcp est autorisé, le paquet passe.</li>
+<li><strong>sshd</strong> doit écouter sur 4242, ce que SELinux permet seulement parce que le port porte l'étiquette <code>ssh_port_t</code>.</li>
+<li><strong>PAM</strong> vérifie le mot de passe, et <code>PermitRootLogin no</code> refuse root.</li>
+</ol>
+<p>Quand quelque chose échoue, tester chaque porte dans cet ordre trouve vite le coupable : le service écoute-t-il (<code>ss</code>) ? le port est-il ouvert (<code>firewall-cmd</code>) ? la règle VirtualBox existe-t-elle ? SELinux bloque-t-il (<code>ausearch</code>) ?</p>
+<h3 id="l-essentiel-en-10-points">L'essentiel en 10 points</h3>
+<ol>
+<li>Le pare-feu décide quels paquets entrent. Le vrai filtrage est fait par <strong>Netfilter</strong>, dans le noyau.</li>
+<li><strong>firewalld</strong> est un daemon. <code>firewall-cmd</code> lui parle par D-Bus, et il traduit en règles <strong>nftables</strong>.</li>
+<li>Un paquet pour la VM passe par <strong>PREROUTING</strong> puis <strong>INPUT</strong>. La décision se prend dans INPUT.</li>
+<li><strong>conntrack</strong> : seul le premier paquet (NEW) est vérifié, les suivants (ESTABLISHED) passent.</li>
+<li><strong>Tout refuser par défaut</strong>, ouvrir seulement 4242/tcp.</li>
+<li><strong>Pare-feu ≠ SELinux</strong> : l'un filtre les paquets, l'autre les actions des programmes. Il faut les deux.</li>
+<li><strong>Zone</strong> : une liste de règles collée à une carte réseau. <code>enp0s3</code> est dans <code>public</code>.</li>
+<li><strong>Runtime / permanent</strong> : toujours <code>--permanent</code> puis <code>--reload</code>.</li>
+<li><strong>Reject / drop</strong> : reject répond « refusé », drop ne répond rien. La zone public fait reject.</li>
+<li><strong>La preuve</strong> : <code>--list-all</code> (services vides, ports 4242/tcp), <code>nft list ruleset</code> (la vraie règle), aucune règle pour le port 22.</li>
+</ol></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div data-l="en"><div class="call tip"><b>💡 VS Code stays connected.</b> Everything here is done from the VS Code terminal: port 4242 is never touched, so the SSH connection is never cut.</div>
+<h3 class="ph3" id="p6-state">1. Where firewalld stands</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo systemctl is-enabled firewalld
+sudo systemctl is-active firewalld
+sudo firewall-cmd --get-active-zones
+sudo firewall-cmd --info-service=ssh
+sudo firewall-cmd --list-all</code></pre><ul><li><code>is-enabled</code> does firewalld start at boot? (<code>enabled</code>)</li><li><code>is-active</code> is it running now? (<code>active</code>)</li><li><code>--get-active-zones</code> which card is in which zone</li><li><code>--info-service=ssh</code> what the ssh service contains</li><li><code>--list-all</code> the whole content of the active zone (runtime copy)</li></ul></div>
+<figure class="step"><a href="../images/firewall/01-etat-firewalld.jpg" target="_blank"><img src="../images/firewall/01-etat-firewalld.jpg" alt="On, at boot, and ssh = 22" loading="lazy"></a><figcaption><b class="st">On, at boot, and ssh = 22</b><p><code>enabled</code> and <code>active</code>: firewalld starts at boot and runs now. <code>public (default)</code> with <code>interfaces: enp0s3</code>: my card is in the public list. <code>--info-service=ssh</code> shows <code>ports: 22/tcp</code>: the proof that the service <b>ssh</b> means <b>port 22</b>, not 4242.</p></figcaption></figure>
+<figure class="step"><a href="../images/firewall/02-list-all-avant.jpg" target="_blank"><img src="../images/firewall/02-list-all-avant.jpg" alt="Before: three doors too many" loading="lazy"></a><figcaption><b class="st">Before: three doors too many</b><p><code>target: default</code>: everything not listed is rejected. <code>services: cockpit dhcpv6-client ssh</code> opens 9090, 546 and 22. <code>ports: 4242/tcp</code> is my SSH, opened at step 5. The other lines (<code>forward</code>, <code>masquerade</code>, <code>rich rules</code>…) are not used in this project.</p></figcaption></figure>
+<h3 class="ph3" id="p6-remove">2. Removing the three services</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo firewall-cmd --permanent --remove-service=ssh
+sudo firewall-cmd --permanent --remove-service=cockpit
+sudo firewall-cmd --permanent --remove-service=dhcpv6-client
+sudo firewall-cmd --reload
+sudo firewall-cmd --list-all</code></pre><ul><li><code>--permanent</code> write the change into the file (permanent copy)</li><li><code>--remove-service=ssh</code> remove the name ssh, so port 22</li><li><code>--remove-service=cockpit</code> removes port 9090 (web admin)</li><li><code>--remove-service=dhcpv6-client</code> removes port 546 (automatic IPv6 address)</li><li><code>--reload</code> copy the file into memory: the change becomes active</li></ul></div>
+<figure class="step"><a href="../images/firewall/03-remove-services-apres.jpg" target="_blank"><img src="../images/firewall/03-remove-services-apres.jpg" alt="After: one door, 4242" loading="lazy"></a><figcaption><b class="st">After: one door, 4242</b><p>Four times <code>success</code>. Now <code>services:</code> is empty and only <code>ports: 4242/tcp</code> remains. <code>target: default</code> did not change: everything else is still rejected.</p></figcaption></figure>
+<div class="call dont"><b>❌ Do not:</b> forget <code>--reload</code> after <code>--permanent</code> (saved but not active), or forget <code>--permanent</code> (active but lost at reboot).</div>
+<h3 class="ph3" id="p6-proof">3. The proofs</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo firewall-cmd --permanent --list-all | grep -E &quot;services|ports&quot;
+sudo nft list ruleset | grep 4242
+sudo nft list ruleset | grep &quot;dport 22&quot;
+sudo ss -tulpn</code></pre><ul><li><code>--permanent --list-all</code> the copy in the file: what will apply after a reboot</li><li><code>grep -E &quot;services|ports&quot;</code> keeps the lines containing "services" or "ports"</li><li><code>nft list ruleset</code> every real rule loaded in Netfilter</li><li><code>ss -tulpn</code> <code>-t</code> TCP, <code>-u</code> UDP, <code>-l</code> listening, <code>-p</code> program, <code>-n</code> numbers</li></ul></div>
+<figure class="step"><a href="../images/firewall/04-preuves.jpg" target="_blank"><img src="../images/firewall/04-preuves.jpg" alt="Saved, written, alone" loading="lazy"></a><figcaption><b class="st">Saved, written, alone</b><p>The permanent copy matches: <code>services:</code> empty, <code>ports: 4242/tcp</code>. <code>tcp dport 4242 accept</code> is the real nftables rule firewalld wrote for me. <code>grep "dport 22"</code> prints nothing, and the red dot means grep found nothing: no rule for port 22. In <code>ss</code>, only <b>sshd on 4242</b> listens on <code>0.0.0.0</code> and <code>[::]</code> (open to the network); chronyd (323), the VS Code server and <code>MainThread</code> listen on <code>127.0.0.1</code>, reachable only from inside the VM.</p></figcaption></figure>
+<div class="call tip"><b>💡 Why no "port 22 refused" test from the PC?</b> VirtualBox forwards only port 4242, so the PC cannot reach the VM's port 22. And sshd no longer listens on 22, so the connection would fail even without a firewall. The solid proof is the rules themselves: no service, no <code>dport 22</code> rule.</div>
+<div class="call tip"><b>✅ Step 6 in one table:</b> firewalld at boot → <code>enabled</code> · running → <code>active</code> · only 4242 → <code>services:</code> empty, <code>ports: 4242/tcp</code> · survives reboot → same in <code>--permanent --list-all</code> · real rule → <code>nft</code>: <code>tcp dport 4242 accept</code> · port 22 closed → no <code>dport 22</code> rule.</div></div><div data-l="fr"><div class="call tip"><b>💡 VS Code reste connecté.</b> Tout se fait depuis le terminal VS Code : on ne touche jamais au port 4242, donc la connexion SSH n'est jamais coupée.</div>
+<h3 class="ph3" id="p6-state-fr">1. Où en est firewalld</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo systemctl is-enabled firewalld
+sudo systemctl is-active firewalld
+sudo firewall-cmd --get-active-zones
+sudo firewall-cmd --info-service=ssh
+sudo firewall-cmd --list-all</code></pre><ul><li><code>is-enabled</code> firewalld démarre-t-il au boot ? (<code>enabled</code>)</li><li><code>is-active</code> tourne-t-il maintenant ? (<code>active</code>)</li><li><code>--get-active-zones</code> quelle carte est dans quelle zone</li><li><code>--info-service=ssh</code> ce que contient le service ssh</li><li><code>--list-all</code> tout le contenu de la zone active (copie runtime)</li></ul></div>
+<figure class="step"><a href="../images/firewall/01-etat-firewalld.jpg" target="_blank"><img src="../images/firewall/01-etat-firewalld.jpg" alt="Allumé, au boot, et ssh = 22" loading="lazy"></a><figcaption><b class="st">Allumé, au boot, et ssh = 22</b><p><code>enabled</code> et <code>active</code> : firewalld démarre au boot et tourne maintenant. <code>public (default)</code> avec <code>interfaces: enp0s3</code> : ma carte est dans la liste public. <code>--info-service=ssh</code> affiche <code>ports: 22/tcp</code> : la preuve que le service <b>ssh</b> veut dire <b>port 22</b>, pas 4242.</p></figcaption></figure>
+<figure class="step"><a href="../images/firewall/02-list-all-avant.jpg" target="_blank"><img src="../images/firewall/02-list-all-avant.jpg" alt="Avant : trois portes en trop" loading="lazy"></a><figcaption><b class="st">Avant : trois portes en trop</b><p><code>target: default</code> : tout ce qui n'est pas dans la liste est refusé (reject). <code>services: cockpit dhcpv6-client ssh</code> ouvre 9090, 546 et 22. <code>ports: 4242/tcp</code>, c'est mon SSH, ouvert à l'étape 5. Les autres lignes (<code>forward</code>, <code>masquerade</code>, <code>rich rules</code>…) ne servent pas dans ce projet.</p></figcaption></figure>
+<h3 class="ph3" id="p6-remove-fr">2. Enlever les trois services</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo firewall-cmd --permanent --remove-service=ssh
+sudo firewall-cmd --permanent --remove-service=cockpit
+sudo firewall-cmd --permanent --remove-service=dhcpv6-client
+sudo firewall-cmd --reload
+sudo firewall-cmd --list-all</code></pre><ul><li><code>--permanent</code> écrit le changement dans le fichier (copie permanent)</li><li><code>--remove-service=ssh</code> enlève le nom ssh, donc le port 22</li><li><code>--remove-service=cockpit</code> enlève le port 9090 (interface web d'admin)</li><li><code>--remove-service=dhcpv6-client</code> enlève le port 546 (adresse IPv6 automatique)</li><li><code>--reload</code> recopie le fichier dans la mémoire : le changement devient actif</li></ul></div>
+<figure class="step"><a href="../images/firewall/03-remove-services-apres.jpg" target="_blank"><img src="../images/firewall/03-remove-services-apres.jpg" alt="Après : une seule porte, 4242" loading="lazy"></a><figcaption><b class="st">Après : une seule porte, 4242</b><p>Quatre fois <code>success</code>. Maintenant <code>services:</code> est vide et il reste seulement <code>ports: 4242/tcp</code>. <code>target: default</code> n'a pas changé : tout le reste est toujours refusé.</p></figcaption></figure>
+<div class="call dont"><b>❌ À ne pas faire :</b> oublier <code>--reload</code> après <code>--permanent</code> (enregistré mais pas actif), ou oublier <code>--permanent</code> (actif mais perdu au redémarrage).</div>
+<h3 class="ph3" id="p6-proof-fr">3. Les preuves</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo firewall-cmd --permanent --list-all | grep -E &quot;services|ports&quot;
+sudo nft list ruleset | grep 4242
+sudo nft list ruleset | grep &quot;dport 22&quot;
+sudo ss -tulpn</code></pre><ul><li><code>--permanent --list-all</code> la copie dans le fichier : ce qui s'appliquera après un redémarrage</li><li><code>grep -E &quot;services|ports&quot;</code> garde les lignes qui contiennent « services » ou « ports »</li><li><code>nft list ruleset</code> toutes les vraies règles chargées dans Netfilter</li><li><code>ss -tulpn</code> <code>-t</code> TCP, <code>-u</code> UDP, <code>-l</code> en écoute, <code>-p</code> programme, <code>-n</code> numéros</li></ul></div>
+<figure class="step"><a href="../images/firewall/04-preuves.jpg" target="_blank"><img src="../images/firewall/04-preuves.jpg" alt="Enregistré, écrit, seul" loading="lazy"></a><figcaption><b class="st">Enregistré, écrit, seul</b><p>La copie permanent est pareille : <code>services:</code> vide, <code>ports: 4242/tcp</code>. <code>tcp dport 4242 accept</code>, c'est la vraie règle nftables que firewalld a écrite pour moi. <code>grep "dport 22"</code> n'affiche rien, et le rond rouge veut dire que grep n'a rien trouvé : aucune règle pour le port 22. Dans <code>ss</code>, seul <b>sshd sur 4242</b> écoute sur <code>0.0.0.0</code> et <code>[::]</code> (ouvert au réseau) ; chronyd (323), le serveur VS Code et <code>MainThread</code> écoutent sur <code>127.0.0.1</code>, joignables seulement depuis la VM.</p></figcaption></figure>
+<div class="call tip"><b>💡 Pourquoi pas de test « port 22 refusé » depuis le PC ?</b> VirtualBox transfère seulement le port 4242, donc le PC ne peut pas joindre le port 22 de la VM. Et sshd n'écoute plus sur 22, donc la connexion échouerait même sans pare-feu. La preuve solide, ce sont les règles elles-mêmes : aucun service, aucune règle <code>dport 22</code>.</div>
+<div class="call tip"><b>✅ L'étape 6 en un tableau :</b> firewalld au boot → <code>enabled</code> · en marche → <code>active</code> · seulement 4242 → <code>services:</code> vide, <code>ports: 4242/tcp</code> · tient au redémarrage → pareil dans <code>--permanent --list-all</code> · vraie règle → <code>nft</code> : <code>tcp dport 4242 accept</code> · port 22 fermé → aucune règle <code>dport 22</code>.</div></div></section><div class="pn"><a href="05-ssh.html"><small>← Previous</small>SSH &amp; SELinux</a><a class="r" href="07-monitoring.html"><small>Next →</small>Monitoring</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>

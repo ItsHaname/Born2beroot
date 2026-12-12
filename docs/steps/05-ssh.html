@@ -118,7 +118,7 @@
 <li><strong>Security</strong>: with a guessable number, an attacker could forge packets with the right numbers and slip them into a connection, or pretend to be another machine. Kevin Mitnick's famous 1994 attack used predictable ISNs.</li>
 <li><strong>Old packets</strong>: if a connection is closed and reopened with the same ports, a late packet from the old one falls outside the expected range and is dropped.</li>
 </ol>
-<p>If it fails: nobody listening → <strong>RST</strong>, <em>Connection refused</em>; a firewall dropping the SYN → <em>Connection timed out</em>.</p>
+<p>If it fails: nobody listening → <strong>RST</strong>, <em>Connection refused</em>; a firewall rejecting the SYN → <em>No route to host</em> (through VirtualBox NAT: <em>Connection reset</em>); a firewall dropping it → <em>Connection timed out</em>.</p>
 <h3 id="sockets-socket-bind-listen-accept-fork">Sockets: socket, bind, listen, accept, fork</h3>
 <p>A program cannot use the network alone: it <strong>asks the kernel</strong> through <strong>system calls</strong>. A <strong>socket</strong> is the object the kernel creates so that a program can send and receive data on the network; the program gets a file descriptor number, like an open file.</p>
 <p><img alt="socket, bind, listen, accept, fork" src="../images/ssh/schemas/sockets-ssh.png" /></p>
@@ -364,7 +364,7 @@
 </table>
 <p>That is why on Debian changing the SSH port is enough, while on Rocky SELinux must be told too.</p>
 <h3 id="why-the-firewall-already-in-step-5">Why the firewall already in step 5</h3>
-<p>firewalld is already active on Rocky and allows the <code>ssh</code> service, which for it means <strong>port 22</strong>. If sshd moves to 4242 without touching the firewall: sshd ✅, SELinux ✅, firewall ❌ → <em>Connection timed out</em>, and no way back in over SSH. So 4242 is opened now, only to avoid locking myself out. Step 6 does the rest: firewall at boot, and removing the <code>ssh</code> service so that <strong>only 4242</strong> stays open.</p>
+<p>firewalld is already active on Rocky and allows the <code>ssh</code> service, which for it means <strong>port 22</strong>. If sshd moves to 4242 without touching the firewall: sshd ✅, SELinux ✅, firewall ❌ → refused (<em>Connection reset</em> through VirtualBox, since firewalld rejects), and no way back in over SSH. So 4242 is opened now, only to avoid locking myself out. Step 6 does the rest: firewall at boot, and removing the <code>ssh</code> service so that <strong>only 4242</strong> stays open.</p>
 <h3 id="the-full-path-of-my-connection">The full path of my connection</h3>
 <p><img alt="The path of my SSH connection" src="../images/ssh/schemas/chemin-connexion.png" /></p>
 <ol>
@@ -384,6 +384,10 @@
 <tr>
 <td><em>Connection refused</em> / <em>Connection reset</em></td>
 <td>nobody listens: sshd stopped, wrong port, wrong VirtualBox rule</td>
+</tr>
+<tr>
+<td><em>No route to host</em> / <em>Connection reset</em></td>
+<td>the firewall rejects the packets (firewalld's default)</td>
 </tr>
 <tr>
 <td><em>Connection timed out</em></td>
@@ -530,7 +534,7 @@ sudo journalctl -u sshd -n 15                   # Accepted / Failed password for
 <li><strong>Sécurité</strong> : avec un numéro devinable, un attaquant pourrait fabriquer des paquets avec les bons numéros et les glisser dans une connexion, ou se faire passer pour une autre machine. La célèbre attaque de Kevin Mitnick en 1994 exploitait des ISN prévisibles.</li>
 <li><strong>Les vieux paquets</strong> : si une connexion est fermée puis rouverte avec les mêmes ports, un paquet en retard de l'ancienne tombe en dehors de la plage attendue et il est jeté.</li>
 </ol>
-<p>En cas d'échec : personne n'écoute → <strong>RST</strong>, <em>Connection refused</em> ; un pare-feu jette le SYN → <em>Connection timed out</em>.</p>
+<p>En cas d'échec : personne n'écoute → <strong>RST</strong>, <em>Connection refused</em> ; un pare-feu rejette le SYN → <em>No route to host</em> (à travers le NAT VirtualBox : <em>Connection reset</em>) ; un pare-feu le jette → <em>Connection timed out</em>.</p>
 <h3 id="les-sockets-socket-bind-listen-accept-fork">Les sockets : socket, bind, listen, accept, fork</h3>
 <p>Un programme ne peut pas utiliser le réseau seul : il <strong>demande au noyau</strong> par des <strong>appels système</strong>. Un <strong>socket</strong> est l'objet que le noyau crée pour qu'un programme puisse envoyer et recevoir des données sur le réseau ; le programme reçoit un numéro de descripteur de fichier, comme pour un fichier ouvert.</p>
 <p><img alt="socket, bind, listen, accept, fork" src="../images/ssh/schemas/sockets-ssh.png" /></p>
@@ -776,7 +780,7 @@ sudo journalctl -u sshd -n 15                   # Accepted / Failed password for
 </table>
 <p>C'est pour ça que sur Debian, changer le port SSH suffit, alors que sur Rocky il faut aussi prévenir SELinux.</p>
 <h3 id="pourquoi-le-pare-feu-d-s-l-tape-5">Pourquoi le pare-feu dès l'étape 5</h3>
-<p>firewalld est déjà actif sur Rocky et autorise le service <code>ssh</code>, qui pour lui veut dire <strong>port 22</strong>. Si sshd passe sur 4242 sans toucher au pare-feu : sshd ✅, SELinux ✅, pare-feu ❌ → <em>Connection timed out</em>, et plus aucun moyen de revenir en SSH. On ouvre donc 4242 maintenant, seulement pour ne pas se bloquer dehors. L'étape 6 fait le reste : le pare-feu au démarrage, et le retrait du service <code>ssh</code> pour que <strong>seul 4242</strong> reste ouvert.</p>
+<p>firewalld est déjà actif sur Rocky et autorise le service <code>ssh</code>, qui pour lui veut dire <strong>port 22</strong>. Si sshd passe sur 4242 sans toucher au pare-feu : sshd ✅, SELinux ✅, pare-feu ❌ → refusé (<em>Connection reset</em> à travers VirtualBox, car firewalld rejette), et plus aucun moyen de revenir en SSH. On ouvre donc 4242 maintenant, seulement pour ne pas se bloquer dehors. L'étape 6 fait le reste : le pare-feu au démarrage, et le retrait du service <code>ssh</code> pour que <strong>seul 4242</strong> reste ouvert.</p>
 <h3 id="le-chemin-complet-de-ma-connexion">Le chemin complet de ma connexion</h3>
 <p><img alt="Le chemin de ma connexion SSH" src="../images/ssh/schemas/chemin-connexion.png" /></p>
 <ol>
@@ -796,6 +800,10 @@ sudo journalctl -u sshd -n 15                   # Accepted / Failed password for
 <tr>
 <td><em>Connection refused</em> / <em>Connection reset</em></td>
 <td>personne n'écoute : sshd arrêté, mauvais port, mauvaise règle VirtualBox</td>
+</tr>
+<tr>
+<td><em>No route to host</em> / <em>Connection reset</em></td>
+<td>le pare-feu rejette les paquets (par défaut dans firewalld)</td>
 </tr>
 <tr>
 <td><em>Connection timed out</em></td>
@@ -872,7 +880,7 @@ sudo sshd -t
 sudo sshd -T | grep -E &quot;^port|^permitrootlogin&quot;</code></pre><ul><li><code>^</code> the line <b>starts</b> with it: a leftover <code>#</code> gives no output</li><li><code>sshd -t</code> syntax test, silent if OK</li><li><code>sshd -T</code> the full configuration sshd will apply</li></ul></div>
 <figure class="step"><a href="../images/ssh/13-verif-sshd-config.jpg" target="_blank"><img src="../images/ssh/13-verif-sshd-config.jpg" alt="port 4242, permitrootlogin no ✅" loading="lazy"></a><figcaption><b class="st">port 4242, permitrootlogin no ✅</b><p><code>21:Port 4242</code>, <code>40:PermitRootLogin no</code>, and <code>sshd -T</code> confirms both (it also checks the syntax). Still nothing applied: the running sshd keeps its old configuration until it restarts.</p></figcaption></figure>
 <h3 class="ph3" id="p5-fw">6. Opening 4242 in the firewall</h3>
-<div class="call tip"><b>💡 Why now?</b> firewalld already allows <code>ssh</code>, which means port 22. Without this, sshd ✅ SELinux ✅ firewall ❌ → <em>Connection timed out</em>. Step 6 removes <code>ssh</code> so that only 4242 stays.</div>
+<div class="call tip"><b>💡 Why now?</b> firewalld already allows <code>ssh</code>, which means port 22. Without this, sshd ✅ SELinux ✅ firewall ❌ → refused (<em>Connection reset</em> through VirtualBox). Step 6 removes <code>ssh</code> so that only 4242 stays.</div>
 <div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo firewall-cmd --list-all
 sudo firewall-cmd --permanent --add-port=4242/tcp
 sudo firewall-cmd --reload
@@ -936,7 +944,7 @@ sudo sshd -t
 sudo sshd -T | grep -E &quot;^port|^permitrootlogin&quot;</code></pre><ul><li><code>^</code> la ligne <b>commence</b> par ça : un <code>#</code> oublié ne donne aucun résultat</li><li><code>sshd -t</code> test de syntaxe, silencieux si OK</li><li><code>sshd -T</code> la configuration complète que sshd appliquera</li></ul></div>
 <figure class="step"><a href="../images/ssh/13-verif-sshd-config.jpg" target="_blank"><img src="../images/ssh/13-verif-sshd-config.jpg" alt="port 4242, permitrootlogin no ✅" loading="lazy"></a><figcaption><b class="st">port 4242, permitrootlogin no ✅</b><p><code>21:Port 4242</code>, <code>40:PermitRootLogin no</code>, et <code>sshd -T</code> confirme les deux (il vérifie aussi la syntaxe). Toujours rien d'appliqué : le sshd qui tourne garde son ancienne config jusqu'au redémarrage.</p></figcaption></figure>
 <h3 class="ph3" id="p5-fw-fr">6. Ouvrir 4242 dans le pare-feu</h3>
-<div class="call tip"><b>💡 Pourquoi maintenant ?</b> firewalld autorise déjà <code>ssh</code>, c'est-à-dire le port 22. Sans ça, sshd ✅ SELinux ✅ pare-feu ❌ → <em>Connection timed out</em>. L'étape 6 retire <code>ssh</code> pour que seul 4242 reste.</div>
+<div class="call tip"><b>💡 Pourquoi maintenant ?</b> firewalld autorise déjà <code>ssh</code>, c'est-à-dire le port 22. Sans ça, sshd ✅ SELinux ✅ pare-feu ❌ → refusé (<em>Connection reset</em> à travers VirtualBox). L'étape 6 retire <code>ssh</code> pour que seul 4242 reste.</div>
 <div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo firewall-cmd --list-all
 sudo firewall-cmd --permanent --add-port=4242/tcp
 sudo firewall-cmd --reload
