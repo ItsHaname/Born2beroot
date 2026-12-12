@@ -41,7 +41,6 @@
     "Detailed LVM layout with /srv, /var/log and sized volumes.": "Découpage LVM détaillé avec /srv, /var/log et des volumes dimensionnés.",
     "A WordPress site on lighttpd, PHP-FPM and MariaDB.": "Un site WordPress sur lighttpd, PHP-FPM et MariaDB.",
     "My service of choice: banning IPs that brute-force SSH.": "Mon service au choix : bannir les IP qui attaquent SSH par force brute.",
-    "Page views": "Nombre de vues",
     "Source": "Code source",
     "← All steps": "← Toutes les étapes",
     "Key concepts": "Notions clés",
