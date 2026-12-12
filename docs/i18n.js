@@ -120,6 +120,11 @@
     "· jails: sshd": "· jails : sshd",
     "· failures, banned IPs": "· échecs, IP bannies",
     "· the ban rule while an IP is banned": "· la règle de bannissement tant qu'une IP est bannie",
+    "Tips": "Astuces",
+    "Tips: VS Code over SSH": "Astuces : VS Code en SSH",
+    "← Home": "← Accueil",
+    "Work on the VM from VS Code": "Travailler sur la VM depuis VS Code",
+    "Connect VS Code to the VM over SSH, and know when you will have to switch back to the VirtualBox window.": "Connecter VS Code à la VM en SSH, et savoir quand il faudra repasser sur la fenêtre VirtualBox.",
     "On this page": "Sur cette page",
     "Practice": "En pratique",
     "What I actually did on my VM, with screenshots.": "Ce que j'ai vraiment fait sur ma VM, avec des captures d'écran."

@@ -1,0 +1,261 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tips: VS Code over SSH · Born2beroot</title><meta name="description" content="Born2beroot by Hanane AIT BAH: building and hardening a Rocky Linux server.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%230f172a%22/%3E%3Ctext x=%2216%22 y=%2221%22 font-family=%22Arial%22 font-size=%2213%22 font-weight=%22700%22 fill=%22white%22 text-anchor=%22middle%22%3EHA%3C/text%3E%3C/svg%3E"><link rel="stylesheet" href="style.css"></head><body>
+<header><div class="wrap bar"><a class="logo" href="index.html"><span class="av">HA</span><span>Hanane AIT BAH<small>Born2beroot · 1337</small></span></a>
+<nav><a href="index.html#mandatory">Mandatory</a><a href="index.html#bonus">Bonus</a><a href="index.html#architecture">Architecture</a><a href="tips.html">Tips</a><button class="lang" type="button" aria-label="Passer en français">FR</button><a class="btn" href="https://github.com/ItsHaname">GitHub</a></nav></div></header><main class="wrap page" style="--c:#2563eb">
+<a class="back" href="index.html">← Home</a>
+<div class="ph"><div><div class="lbl">Tips</div><h1>Work on the VM from VS Code</h1></div></div>
+<p class="lead">Connect VS Code to the VM over SSH, and know when you will have to switch back to the VirtualBox window.</p>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#why-work-from-vs-code">Why work from VS Code</a><a href="#how-it-works">How it works</a><a href="#step-1-forward-a-port-in-virtualbox">Step 1: forward a port in VirtualBox</a><a href="#step-2-test-with-plain-ssh">Step 2: test with plain ssh</a><a href="#step-3-a-shortcut-in-ssh-config">Step 3: a shortcut in ~/.ssh/config</a><a href="#step-4-install-tar-on-rocky-minimal-install">Step 4: install tar on Rocky (minimal install)</a><a href="#step-5-connect">Step 5: connect</a><a href="#when-vs-code-will-disconnect-and-why">⚠️ When VS Code will disconnect, and why</a><a href="#common-errors">Common errors</a></nav><article class="article"><h3 id="why-work-from-vs-code">Why work from VS Code</h3>
+<p>The VirtualBox window is a bare console: no copy and paste, one terminal, a keyboard layout that sometimes gets in the way, and only <code>vi</code> or <code>nano</code> to edit files. Connecting VS Code to the VM over SSH gives a real editor, several terminals, the file tree, and copy and paste, while every command still runs <strong>inside the VM</strong>.</p>
+<h3 id="how-it-works">How it works</h3>
+<p>The <strong>Remote - SSH</strong> extension is an SSH client. On the first connection it logs in like <code>ssh</code> would, then installs a small server in <code>~/.vscode-server/</code> on the VM. The editor on the PC talks to that server through the encrypted SSH tunnel.</p>
+<p>You can see it on the VM: in <code>ps -ef --forest</code> it appears under <code>sshd-session: &lt;login&gt;@notty</code> (<em>notty</em>: no terminal, VS Code runs commands), and <code>ss -tlnp</code> shows its sockets on <code>127.0.0.1</code>, reachable only from inside the VM.</p>
+<pre><code>PC: VS Code ──ssh──▶ 127.0.0.1:4242 ──VirtualBox NAT──▶ VM:sshd ──▶ ~/.vscode-server
+</code></pre>
+<h3 id="step-1-forward-a-port-in-virtualbox">Step 1: forward a port in VirtualBox</h3>
+<p>In NAT mode the VM has a private address (<code>10.0.2.15</code>) that the PC cannot reach. A forwarding rule makes VirtualBox listen on a port of the PC and pass the traffic to the VM.</p>
+<p><strong>Settings → Network → Adapter 1 (NAT) → Advanced → Port Forwarding</strong>, add:</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Protocol</th>
+<th>Host IP</th>
+<th>Host Port</th>
+<th>Guest IP</th>
+<th>Guest Port</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ssh</td>
+<td>TCP</td>
+<td>127.0.0.1</td>
+<td>4242</td>
+<td>(empty)</td>
+<td>22 before step 5, <strong>4242</strong> after</td>
+</tr>
+</tbody>
+</table>
+<p><code>127.0.0.1</code> keeps the port closed to the rest of the network: only my PC can use it.</p>
+<h3 id="step-2-test-with-plain-ssh">Step 2: test with plain ssh</h3>
+<p>From a terminal on the PC:</p>
+<pre><code>ssh &lt;login&gt;@localhost -p 4242
+</code></pre>
+<p>The first time, ssh shows the VM's fingerprint and asks <em>Are you sure you want to continue connecting (yes/no)?</em>. <code>yes</code> saves it in <code>~/.ssh/known_hosts</code>.</p>
+<h3 id="step-3-a-shortcut-in-ssh-config">Step 3: a shortcut in ~/.ssh/config</h3>
+<p>On the PC, in <code>~/.ssh/config</code>:</p>
+<pre><code>Host borntoberoot
+    HostName localhost
+    User &lt;login&gt;
+    Port 4242
+</code></pre>
+<p>Now <code>ssh borntoberoot</code> is enough, and VS Code lists <code>borntoberoot</code> as a host.</p>
+<h3 id="step-4-install-tar-on-rocky-minimal-install">Step 4: install tar on Rocky (minimal install)</h3>
+<p>VS Code sends its server as a <code>.tar.gz</code> archive. A minimal Rocky install has no <code>tar</code>, so the first connection fails while "installing VS Code Server". In the VM:</p>
+<pre><code>sudo dnf install -y tar
+</code></pre>
+<h3 id="step-5-connect">Step 5: connect</h3>
+<ol>
+<li>Install the <strong>Remote - SSH</strong> extension (by Microsoft).</li>
+<li><code>F1</code> → <strong>Remote-SSH: Connect to Host…</strong> → <code>borntoberoot</code>.</li>
+<li>Platform: <strong>Linux</strong>. Type the user's password.</li>
+<li><strong>Terminal → New Terminal</strong> opens a shell inside the VM; <strong>File → Open Folder</strong> opens any folder of the VM.</li>
+</ol>
+<h3 id="when-vs-code-will-disconnect-and-why">⚠️ When VS Code will disconnect, and why</h3>
+<p>VS Code depends on SSH. Every time SSH changes, the connection can drop, so these moments are done <strong>in the VirtualBox window</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Moment</th>
+<th>Why VS Code is lost</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Reboot</strong></td>
+<td>the VM stops; at boot the LUKS passphrase can only be typed in the VM window</td>
+<td>unlock in VirtualBox, then reconnect</td>
+</tr>
+<tr>
+<td><strong>Step 5: port 22 → 4242</strong></td>
+<td>after <code>systemctl restart sshd</code>, sshd no longer listens on 22, but the VirtualBox rule still sends to 22</td>
+<td>finish the change in the VM window, set the rule's guest port to 4242, reconnect</td>
+</tr>
+<tr>
+<td><strong>Step 5: SELinux</strong></td>
+<td>if <code>Port 4242</code> is set before <code>semanage</code>, sshd refuses to start: no SSH at all</td>
+<td>add the port with <code>semanage</code>, restart sshd from the VM window</td>
+</tr>
+<tr>
+<td><strong>Step 6: firewall</strong></td>
+<td>if 4242 is not allowed, the packets are dropped (<em>Connection timed out</em>)</td>
+<td>open <code>4242/tcp</code> from the VM window</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Why it still works right after editing the files.</strong> <code>semanage</code> only changes SELinux's list, and editing <code>sshd_config</code> only changes a file on disk. sshd reads that file once, when it starts: the running sshd still listens on 22, so VS Code keeps working. The cut happens at <code>systemctl restart sshd</code>, when sshd re-reads the file and moves to 4242 while VirtualBox still forwards to 22.</p>
+<p>The session that is already open survives a <code>systemctl restart sshd</code> (systemd only stops the parent sshd), but <strong>new</strong> connections fail, and VS Code opens new ones all the time. Rule of thumb: keep the VirtualBox window ready, test a new connection before closing anything, and switch to the VM console as soon as SSH is being changed.</p>
+<p>What it looks like in VS Code, right after the restart (<em>Connection reset by 127.0.0.1 port 4242</em>), and the VirtualBox rule that fixes it:</p>
+<p><img alt="VS Code disconnected" src="images/ssh/18-vscode-coupe.jpg" /></p>
+<p><img alt="VirtualBox rule, guest port 4242" src="images/ssh/19-virtualbox-regle-4242.jpg" /></p>
+<h3 id="common-errors">Common errors</h3>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>Connection refused</em></td>
+<td>nothing listens: sshd stopped, wrong port, or no VirtualBox rule</td>
+</tr>
+<tr>
+<td><em>Connection timed out</em></td>
+<td>the firewall drops the packets</td>
+</tr>
+<tr>
+<td><em>Permission denied</em></td>
+<td>wrong password, or trying to log in as root</td>
+</tr>
+<tr>
+<td><em>REMOTE HOST IDENTIFICATION HAS CHANGED</em></td>
+<td>the VM was reinstalled and has new host keys; on the PC: <code>ssh-keygen -R "[localhost]:4242"</code></td>
+</tr>
+<tr>
+<td>stuck on "Installing VS Code Server"</td>
+<td><code>tar</code> missing on the VM</td>
+</tr>
+</tbody>
+</table></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#pourquoi-travailler-depuis-vs-code">Pourquoi travailler depuis VS Code</a><a href="#comment-a-marche">Comment ça marche</a><a href="#tape-1-rediriger-un-port-dans-virtualbox">Étape 1 : rediriger un port dans VirtualBox</a><a href="#tape-2-tester-avec-ssh">Étape 2 : tester avec ssh</a><a href="#tape-3-un-raccourci-dans-ssh-config">Étape 3 : un raccourci dans ~/.ssh/config</a><a href="#tape-4-installer-tar-sur-rocky-installation-minimale">Étape 4 : installer tar sur Rocky (installation minimale)</a><a href="#tape-5-se-connecter">Étape 5 : se connecter</a><a href="#quand-vs-code-va-se-d-connecter-et-pourquoi">⚠️ Quand VS Code va se déconnecter, et pourquoi</a><a href="#erreurs-fr-quentes">Erreurs fréquentes</a></nav><article class="article"><h3 id="pourquoi-travailler-depuis-vs-code">Pourquoi travailler depuis VS Code</h3>
+<p>La fenêtre VirtualBox est une console brute : pas de copier-coller, un seul terminal, un clavier qui pose parfois problème, et seulement <code>vi</code> ou <code>nano</code> pour modifier les fichiers. Connecter VS Code à la VM en SSH donne un vrai éditeur, plusieurs terminaux, l'arborescence des fichiers et le copier-coller, tout en exécutant chaque commande <strong>dans la VM</strong>.</p>
+<h3 id="comment-a-marche">Comment ça marche</h3>
+<p>L'extension <strong>Remote - SSH</strong> est un client SSH. À la première connexion, elle se connecte comme <code>ssh</code>, puis installe un petit serveur dans <code>~/.vscode-server/</code> sur la VM. L'éditeur sur le PC parle à ce serveur à travers le tunnel SSH chiffré.</p>
+<p>On le voit dans la VM : dans <code>ps -ef --forest</code>, il apparaît sous <code>sshd-session: &lt;login&gt;@notty</code> (<em>notty</em> : pas de terminal, VS Code lance des commandes), et <code>ss -tlnp</code> montre ses sockets sur <code>127.0.0.1</code>, joignables seulement depuis l'intérieur de la VM.</p>
+<pre><code>PC : VS Code ──ssh──▶ 127.0.0.1:4242 ──NAT VirtualBox──▶ VM : sshd ──▶ ~/.vscode-server
+</code></pre>
+<h3 id="tape-1-rediriger-un-port-dans-virtualbox">Étape 1 : rediriger un port dans VirtualBox</h3>
+<p>En mode NAT, la VM a une adresse privée (<code>10.0.2.15</code>) que le PC ne peut pas joindre. Une règle de redirection fait écouter VirtualBox sur un port du PC et transmet le trafic à la VM.</p>
+<p><strong>Configuration → Réseau → Adaptateur 1 (NAT) → Avancé → Redirection de ports</strong>, ajouter :</p>
+<table>
+<thead>
+<tr>
+<th>Nom</th>
+<th>Protocole</th>
+<th>IP hôte</th>
+<th>Port hôte</th>
+<th>IP invité</th>
+<th>Port invité</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ssh</td>
+<td>TCP</td>
+<td>127.0.0.1</td>
+<td>4242</td>
+<td>(vide)</td>
+<td>22 avant l'étape 5, <strong>4242</strong> après</td>
+</tr>
+</tbody>
+</table>
+<p><code>127.0.0.1</code> garde le port fermé au reste du réseau : seul mon PC peut l'utiliser.</p>
+<h3 id="tape-2-tester-avec-ssh">Étape 2 : tester avec ssh</h3>
+<p>Depuis un terminal du PC :</p>
+<pre><code>ssh &lt;login&gt;@localhost -p 4242
+</code></pre>
+<p>La première fois, ssh affiche l'empreinte de la VM et demande <em>Are you sure you want to continue connecting (yes/no)?</em>. <code>yes</code> l'enregistre dans <code>~/.ssh/known_hosts</code>.</p>
+<h3 id="tape-3-un-raccourci-dans-ssh-config">Étape 3 : un raccourci dans ~/.ssh/config</h3>
+<p>Sur le PC, dans <code>~/.ssh/config</code> :</p>
+<pre><code>Host borntoberoot
+    HostName localhost
+    User &lt;login&gt;
+    Port 4242
+</code></pre>
+<p>Maintenant <code>ssh borntoberoot</code> suffit, et VS Code propose <code>borntoberoot</code> dans sa liste.</p>
+<h3 id="tape-4-installer-tar-sur-rocky-installation-minimale">Étape 4 : installer tar sur Rocky (installation minimale)</h3>
+<p>VS Code envoie son serveur sous forme d'archive <code>.tar.gz</code>. Une installation minimale de Rocky n'a pas <code>tar</code>, donc la première connexion échoue pendant « Installing VS Code Server ». Dans la VM :</p>
+<pre><code>sudo dnf install -y tar
+</code></pre>
+<h3 id="tape-5-se-connecter">Étape 5 : se connecter</h3>
+<ol>
+<li>Installer l'extension <strong>Remote - SSH</strong> (de Microsoft).</li>
+<li><code>F1</code> → <strong>Remote-SSH: Connect to Host…</strong> → <code>borntoberoot</code>.</li>
+<li>Plateforme : <strong>Linux</strong>. Taper le mot de passe de l'utilisateur.</li>
+<li><strong>Terminal → New Terminal</strong> ouvre un shell dans la VM ; <strong>File → Open Folder</strong> ouvre n'importe quel dossier de la VM.</li>
+</ol>
+<h3 id="quand-vs-code-va-se-d-connecter-et-pourquoi">⚠️ Quand VS Code va se déconnecter, et pourquoi</h3>
+<p>VS Code dépend de SSH. Chaque fois que SSH change, la connexion peut tomber. Ces moments se font donc <strong>dans la fenêtre VirtualBox</strong> :</p>
+<table>
+<thead>
+<tr>
+<th>Moment</th>
+<th>Pourquoi VS Code est perdu</th>
+<th>Que faire</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Redémarrage</strong></td>
+<td>la VM s'arrête ; au démarrage, la phrase LUKS ne peut être tapée que dans la fenêtre de la VM</td>
+<td>déverrouiller dans VirtualBox, puis se reconnecter</td>
+</tr>
+<tr>
+<td><strong>Étape 5 : port 22 → 4242</strong></td>
+<td>après <code>systemctl restart sshd</code>, sshd n'écoute plus sur 22, mais la règle VirtualBox envoie encore vers 22</td>
+<td>finir le changement dans la fenêtre de la VM, mettre le port invité de la règle à 4242, se reconnecter</td>
+</tr>
+<tr>
+<td><strong>Étape 5 : SELinux</strong></td>
+<td>si <code>Port 4242</code> est mis avant <code>semanage</code>, sshd refuse de démarrer : plus de SSH du tout</td>
+<td>ajouter le port avec <code>semanage</code>, redémarrer sshd depuis la fenêtre de la VM</td>
+</tr>
+<tr>
+<td><strong>Étape 6 : pare-feu</strong></td>
+<td>si 4242 n'est pas autorisé, les paquets sont jetés (<em>Connection timed out</em>)</td>
+<td>ouvrir <code>4242/tcp</code> depuis la fenêtre de la VM</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Pourquoi ça marche encore juste après avoir modifié les fichiers.</strong> <code>semanage</code> ne change que la liste de SELinux, et modifier <code>sshd_config</code> ne change qu'un fichier sur le disque. sshd lit ce fichier une seule fois, au démarrage : le sshd qui tourne écoute toujours sur 22, donc VS Code continue de marcher. La coupure arrive au <code>systemctl restart sshd</code>, quand sshd relit le fichier et passe sur 4242 alors que VirtualBox envoie encore vers 22.</p>
+<p>La session déjà ouverte survit à un <code>systemctl restart sshd</code> (systemd n'arrête que le sshd parent), mais les <strong>nouvelles</strong> connexions échouent, et VS Code en ouvre sans arrêt. Règle simple : garder la fenêtre VirtualBox prête, tester une nouvelle connexion avant de fermer quoi que ce soit, et passer sur la console de la VM dès qu'on modifie SSH.</p>
+<p>Ce que ça donne dans VS Code juste après le redémarrage (<em>Connection reset by 127.0.0.1 port 4242</em>), et la règle VirtualBox qui règle le problème :</p>
+<p><img alt="VS Code déconnecté" src="images/ssh/18-vscode-coupe.jpg" /></p>
+<p><img alt="Règle VirtualBox, port invité 4242" src="images/ssh/19-virtualbox-regle-4242.jpg" /></p>
+<h3 id="erreurs-fr-quentes">Erreurs fréquentes</h3>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Sens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>Connection refused</em></td>
+<td>personne n'écoute : sshd arrêté, mauvais port, ou pas de règle VirtualBox</td>
+</tr>
+<tr>
+<td><em>Connection timed out</em></td>
+<td>le pare-feu jette les paquets</td>
+</tr>
+<tr>
+<td><em>Permission denied</em></td>
+<td>mauvais mot de passe, ou tentative de connexion en root</td>
+</tr>
+<tr>
+<td><em>REMOTE HOST IDENTIFICATION HAS CHANGED</em></td>
+<td>la VM a été réinstallée et a de nouvelles clés d'hôte ; sur le PC : <code>ssh-keygen -R "[localhost]:4242"</code></td>
+</tr>
+<tr>
+<td>bloqué sur « Installing VS Code Server »</td>
+<td><code>tar</code> manque dans la VM</td>
+</tr>
+</tbody>
+</table></article></div>
+</main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>

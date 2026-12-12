@@ -2,208 +2,960 @@
 <title>SSH &amp; SELinux · Born2beroot</title><meta name="description" content="Born2beroot by Hanane AIT BAH: building and hardening a Rocky Linux server.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%230f172a%22/%3E%3Ctext x=%2216%22 y=%2221%22 font-family=%22Arial%22 font-size=%2213%22 font-weight=%22700%22 fill=%22white%22 text-anchor=%22middle%22%3EHA%3C/text%3E%3C/svg%3E"><link rel="stylesheet" href="../style.css"></head><body>
 <header><div class="wrap bar"><a class="logo" href="../index.html"><span class="av">HA</span><span>Hanane AIT BAH<small>Born2beroot · 1337</small></span></a>
-<nav><a href="../index.html#mandatory">Mandatory</a><a href="../index.html#bonus">Bonus</a><a href="../index.html#architecture">Architecture</a><button class="lang" type="button" aria-label="Passer en français">FR</button><a class="btn" href="https://github.com/ItsHaname">GitHub</a></nav></div></header><main class="wrap page" style="--c:#0f172a">
+<nav><a href="../index.html#mandatory">Mandatory</a><a href="../index.html#bonus">Bonus</a><a href="../index.html#architecture">Architecture</a><a href="../tips.html">Tips</a><button class="lang" type="button" aria-label="Passer en français">FR</button><a class="btn" href="https://github.com/ItsHaname">GitHub</a></nav></div></header><main class="wrap page" style="--c:#0f172a">
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></div><div><div class="lbl">Step 5</div><h1>SSH &amp; SELinux</h1></div></div>
 <p class="lead">SSH on port 4242, no root login, SELinux kept Enforcing.</p>
-<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#ssh">SSH</a><a href="#port-4242-and-no-root-login">Port 4242 and no root login</a><a href="#selinux-and-the-ssh-port">SELinux and the SSH port</a><a href="#reaching-the-vm-from-the-host">Reaching the VM from the host</a><a href="#passwords-and-keys">Passwords and keys</a><a href="#logs-and-sessions">Logs and sessions</a><a href="#restarting-safely">Restarting safely</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="ssh">SSH</h3>
-<p>A server has no screen and no keyboard: it is administered <strong>remotely</strong>. <strong>SSH</strong> (Secure Shell) opens a terminal on a distant machine through an <strong>encrypted</strong> connection. It replaced Telnet, which sent everything, passwords included, in clear text.</p>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#what-the-subject-asks">What the subject asks</a><a href="#ssh-client-and-server">SSH, client and server</a><a href="#systemd-and-sshd">systemd and sshd</a><a href="#ports">Ports</a><a href="#tcp-and-udp">TCP and UDP</a><a href="#the-tcp-three-way-handshake">The TCP three-way handshake</a><a href="#sockets-socket-bind-listen-accept-fork">Sockets: socket, bind, listen, accept, fork</a><a href="#inside-an-ssh-connection">Inside an SSH connection</a><a href="#diffie-hellman">Diffie-Hellman</a><a href="#sshd-config">sshd_config</a><a href="#selinux">SELinux</a><a href="#semanage">semanage</a><a href="#selinux-and-apparmor">SELinux and AppArmor</a><a href="#why-the-firewall-already-in-step-5">Why the firewall already in step 5</a><a href="#the-full-path-of-my-connection">The full path of my connection</a><a href="#losing-vs-code-during-this-step">Losing VS Code during this step</a><a href="#key-points">Key points</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-the-subject-asks">What the subject asks</h3>
 <ul>
-<li>The <strong>server</strong> <code>sshd</code> runs on the VM and listens on a port.</li>
-<li>The <strong>client</strong> <code>ssh</code> runs on my host and connects to it.</li>
+<li>An SSH service running <strong>only on port 4242</strong>.</li>
+<li><strong>No SSH login as root.</strong></li>
+<li>On Rocky: SELinux <strong>running at startup</strong>, and its configuration <strong>adapted</strong> to the project (here: port 4242).</li>
 </ul>
-<p>What happens during a connection:</p>
-<ol>
-<li><strong>TCP</strong> connection to the server's port.</li>
-<li><strong>Negotiation</strong> of the algorithms.</li>
-<li><strong>Key exchange</strong> (Diffie-Hellman / Curve25519): both sides compute a shared <strong>session key</strong> without ever sending it. Everything after is encrypted with it (symmetric encryption, AES or ChaCha20).</li>
-<li><strong>Server authentication</strong> with its <strong>host key</strong> (<code>/etc/ssh/ssh_host_*_key</code>). The first time, the client shows its fingerprint and stores it in <code>~/.ssh/known_hosts</code>; if it ever changes, the client warns about a possible man-in-the-middle.</li>
-<li><strong>User authentication</strong>, by password (checked by PAM, so by the password policy) or by <strong>public key</strong> (safer, standard in companies).</li>
-<li>The server starts my shell in a pseudo-terminal (<code>pts/0</code>).</li>
-</ol>
-<p>The server configuration is <code>/etc/ssh/sshd_config</code>. On Rocky it first includes <code>/etc/ssh/sshd_config.d/*.conf</code>, and <strong>the first value read for an option wins</strong>. <code>sshd -t</code> checks the syntax; <code>sshd -T</code> prints the configuration actually applied.</p>
-<h3 id="port-4242-and-no-root-login">Port 4242 and no root login</h3>
-<p>An IP address designates a <strong>machine</strong>; a <strong>port</strong> (0–65535) designates a <strong>service</strong> on it. Ports below 1024 are well known: 22 SSH, 80 HTTP, 443 HTTPS.</p>
-<p>Moving SSH from 22 to <strong>4242</strong> removes most of the noise from bots scanning the Internet. It is <strong>not</strong> real security on its own (a port scan finds it in seconds); the real protection comes from the firewall, strong passwords and refusing root.</p>
-<p><strong><code>PermitRootLogin no</code></strong> refuses any SSH login as root, even with the right password. root exists on every machine, so an attacker already knows half of the credentials; without it, they must guess a username <strong>and</strong> its password, then still go through sudo. And every action can be traced to a person.</p>
-<h3 id="selinux-and-the-ssh-port">SELinux and the SSH port</h3>
-<p>Classic Linux permissions (<code>rwx</code>, owner/group/others) are <strong>DAC</strong>: the owner decides, and root bypasses everything. <strong>SELinux</strong> adds <strong>MAC</strong> (mandatory access control): a <strong>policy</strong> applies to every process, root included. An access must pass <strong>both</strong> checks.</p>
-<p>SELinux puts a <strong>label</strong> (context) on every file, process and port, in the form <code>user:role:type:level</code>; the <strong>type</strong> matters most. The policy says, for example, "a process of type <code>sshd_t</code> may listen on ports of type <code>ssh_port_t</code>". Port 4242 does not have that type by default, so changing the port in <code>sshd_config</code> alone makes sshd <strong>fail to start</strong> (<code>Bind to port 4242 failed: Permission denied</code>). This is intended: a compromised sshd cannot open random ports. The fix is to give port 4242 the <code>ssh_port_t</code> type with <strong><code>semanage port</code></strong>.</p>
+<p>Three things must agree for SSH to work on 4242: <strong>SELinux</strong>, <strong>sshd_config</strong> and the <strong>firewall</strong>.</p>
+<h3 id="ssh-client-and-server">SSH, client and server</h3>
+<p><strong>SSH</strong> (<em>Secure SHell</em>) opens a terminal on another machine, through an <strong>encrypted</strong> connection. It replaced Telnet, which sent everything in clear text, passwords included. It is used for three things: a remote terminal, a remote command (<code>ssh … "sudo whoami"</code>), and file copy (<code>scp</code>, <code>sftp</code>).</p>
+<ul>
+<li>The <strong>server</strong> is a program that <strong>waits</strong>: <code>sshd</code>, in the VM.</li>
+<li>The <strong>client</strong> is a program that <strong>calls</strong>: <code>ssh</code> on my PC (or VS Code, which uses it).</li>
+</ul>
+<p><code>sshd</code> is a <strong>daemon</strong>: it runs in the background, all the time, without a terminal (<code>?</code> in the TTY column of <code>ps</code>), with PPID 1. The name comes from "Maxwell's demon", an invisible helper of physics; most daemons end in <strong>d</strong> (<code>sshd</code>, <code>crond</code>, <code>chronyd</code>, <code>rsyslogd</code>).</p>
+<h3 id="systemd-and-sshd">systemd and sshd</h3>
+<p>systemd (PID 1) starts, watches, restarts and stops daemons. It reads a unit file, <code>/usr/lib/systemd/system/sshd.service</code> (<code>systemctl cat sshd</code>):</p>
 <table>
 <thead>
 <tr>
-<th>Mode</th>
-<th>Effect</th>
+<th>Line</th>
+<th>Meaning</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>Enforcing</strong></td>
-<td>the policy is applied: forbidden actions are blocked and logged</td>
+<td><code>After=network.target</code></td>
+<td>start only once the network is ready</td>
 </tr>
 <tr>
-<td><strong>Permissive</strong></td>
-<td>nothing is blocked, everything that would have been is logged</td>
+<td><code>sshd-keygen.target</code></td>
+<td>create the host keys (<code>/etc/ssh/ssh_host_*_key</code>) on first boot</td>
 </tr>
 <tr>
-<td><strong>Disabled</strong></td>
-<td>SELinux off (forbidden by the subject)</td>
+<td><code>ExecStart=/usr/sbin/sshd -D</code></td>
+<td>the command; <code>-D</code> = do not detach, systemd keeps it in the background</td>
+</tr>
+<tr>
+<td><code>Type=notify</code></td>
+<td>sshd tells systemd "ready" once its port is open</td>
+</tr>
+<tr>
+<td><code>KillMode=process</code></td>
+<td>on restart, only the parent sshd is stopped: open sessions survive</td>
+</tr>
+<tr>
+<td><code>Restart=on-failure</code>, <code>RestartSec=42s</code></td>
+<td>restarted 42 s after a crash</td>
+</tr>
+<tr>
+<td><code>WantedBy=multi-user.target</code></td>
+<td>part of the normal boot</td>
 </tr>
 </tbody>
 </table>
-<p>Denials ("AVC denied") are logged in <code>/var/log/audit/audit.log</code>; <code>ausearch -m avc -ts recent</code> shows the latest ones.</p>
-<h3 id="reaching-the-vm-from-the-host">Reaching the VM from the host</h3>
-<p>In NAT mode the VM (<code>10.0.2.15</code>) is invisible from my PC. A <strong>port forwarding</strong> rule in VirtualBox tells it: "everything arriving on port 4242 of the host goes to port 4242 of the VM". Then <code>ssh &lt;user&gt;@localhost -p 4242</code> works from the host.</p>
-<h3 id="passwords-and-keys">Passwords and keys</h3>
-<p>Password login is allowed by the subject and protected by the policy of step 4. In practice, administrators prefer <strong>keys</strong>:</p>
+<ul>
+<li><code>systemctl start</code> = now, <code>enable</code> = at every boot (a link in <code>multi-user.target.wants/</code>).</li>
+<li>sshd reads <code>sshd_config</code> <strong>only when it starts</strong>: after a change, <code>sshd -t</code>, then <code>systemctl restart sshd</code>.</li>
+<li><code>systemctl status sshd</code> and <code>journalctl -u sshd</code> tell why it does not start.</li>
+</ul>
+<h3 id="ports">Ports</h3>
+<p>An IP address names a <strong>machine</strong>; a <strong>port</strong> (0 to 65535) names <strong>which program</strong> on that machine receives a packet. Each packet carries two ports: the destination (4242, sshd) and a random source port chosen by the client.</p>
+<ul>
+<li>Only one program can listen on a given port.</li>
+<li>Ports 0 to 1023 are "well known" and reserved to root: 22 = SSH, 80 = HTTP, 443 = HTTPS.</li>
+<li>Port 22 is the first one scanned by bots on the Internet. Moving to 4242 reduces that noise but is not real protection: refusing root and good passwords are.</li>
+</ul>
+<h3 id="tcp-and-udp">TCP and UDP</h3>
 <table>
 <thead>
 <tr>
 <th></th>
-<th>Password</th>
-<th>Key pair</th>
+<th><strong>TCP</strong></th>
+<th><strong>UDP</strong></th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>What is sent</td>
-<td>the password itself, inside the encrypted tunnel</td>
-<td>a <strong>signature</strong> proving I hold the private key</td>
+<td>Connection</td>
+<td>yes, handshake first</td>
+<td>no, sends directly</td>
 </tr>
 <tr>
-<td>Guessable</td>
-<td>yes, by brute force</td>
-<td>no: thousands of bits of randomness</td>
+<td>Everything arrives?</td>
+<td>yes: acknowledged, resent if lost</td>
+<td>not guaranteed</td>
 </tr>
 <tr>
-<td>If the server is compromised</td>
-<td>the attacker can capture it</td>
-<td>the private key never leaves my PC</td>
+<td>In order?</td>
+<td>yes, numbered</td>
+<td>not guaranteed</td>
 </tr>
 <tr>
-<td>Stored</td>
-<td>in my head</td>
-<td><code>~/.ssh/id_ed25519</code> on the client, public half in <code>~/.ssh/authorized_keys</code> on the server</td>
+<td>Examples</td>
+<td>SSH, web, mail</td>
+<td>DNS, video calls, games, NTP</td>
 </tr>
 </tbody>
 </table>
-<p>With keys, <code>PasswordAuthentication no</code> can then close password login completely. It is not required here, but it is the next step in a real deployment.</p>
-<h3 id="logs-and-sessions">Logs and sessions</h3>
-<p>Every connection, accepted or refused, is recorded:</p>
+<p>SSH uses TCP: every key typed must arrive, in order. Hence <code>ss -t</code> and <code>4242/tcp</code> in the firewall.</p>
+<h3 id="the-tcp-three-way-handshake">The TCP three-way handshake</h3>
+<p><img alt="TCP three-way handshake" src="../images/ssh/schemas/3way-handshake.png" /></p>
+<ol>
+<li><strong>SYN</strong> (seq = x): "I want to talk, I start at x".</li>
+<li><strong>SYN-ACK</strong> (seq = y, ack = x + 1): "received your x, I start at y".</li>
+<li><strong>ACK</strong> (ack = y + 1): "received your y". Both sides are <code>ESTABLISHED</code>.</li>
+</ol>
+<p>Three messages, because <strong>each side</strong> needs proof that its own message arrived. SYN and ACK are bits in the TCP header. The kernel does the handshake by itself; <code>accept()</code> wakes sshd afterwards.</p>
+<p><strong>The starting number (ISN) is random.</strong> It is chosen by each side's kernel (32 bits, RFC 6528: a clock plus a secret hash of the addresses and ports). Two reasons:</p>
+<ol>
+<li><strong>Security</strong>: with a guessable number, an attacker could forge packets with the right numbers and slip them into a connection, or pretend to be another machine. Kevin Mitnick's famous 1994 attack used predictable ISNs.</li>
+<li><strong>Old packets</strong>: if a connection is closed and reopened with the same ports, a late packet from the old one falls outside the expected range and is dropped.</li>
+</ol>
+<p>If it fails: nobody listening → <strong>RST</strong>, <em>Connection refused</em>; a firewall dropping the SYN → <em>Connection timed out</em>.</p>
+<h3 id="sockets-socket-bind-listen-accept-fork">Sockets: socket, bind, listen, accept, fork</h3>
+<p>A program cannot use the network alone: it <strong>asks the kernel</strong> through <strong>system calls</strong>. A <strong>socket</strong> is the object the kernel creates so that a program can send and receive data on the network; the program gets a file descriptor number, like an open file.</p>
+<p><img alt="socket, bind, listen, accept, fork" src="../images/ssh/schemas/sockets-ssh.png" /></p>
+<p><strong>Server (sshd, at boot):</strong> <code>socket()</code> creates a socket → <code>bind(4242)</code> attaches it to port 4242 → <code>listen()</code> accepts connections (<code>LISTEN</code>) → <code>accept()</code> waits.</p>
+<p><strong>Client (ssh):</strong> <code>socket()</code> → <code>connect(VM, 4242)</code> → the kernels do SYN, SYN-ACK, ACK.</p>
+<p><strong>A client arrives:</strong> <code>accept()</code> returns a <strong>new socket</strong> for that client → <code>fork()</code> creates a copy of sshd: the <strong>child</strong> handles the client, the <strong>parent</strong> goes back to <code>accept()</code>. The child does the SSH handshake, then starts <code>bash</code> under my UID on <code>/dev/pts/N</code>. Then <code>read()</code>/<code>write()</code>, and <code>close()</code> at <code>exit</code>.</p>
+<pre><code>  CLIENT (PC)                        SERVER (VM)
+      |                              [ socket() ]
+      |                              [ bind(4242) ]
+      |                              [ listen() ]
+      |                              [ accept() ]  ← waits
+ [ socket() ]                             |
+ [ connect() ]                            |
+      | ---------- SYN ----------------&gt; |
+      | &lt;-------- SYN-ACK -------------- |
+      | ---------- ACK ----------------&gt; |
+      |                              accept() returns
+      |                              [ fork() ]
+      | &lt;====== SSH handshake =========&gt; |
+      | &lt;====== encrypted data ========&gt; |
+ [ close() ] ------- FIN --------------&gt; [ close() ]
+</code></pre>
+<p><strong>Rule for drawing it:</strong> a box = something that happens <strong>inside</strong> one machine; an arrow = a message that <strong>crosses the network</strong>. <code>bind</code>, <code>listen</code> and <code>accept</code> are boxes, never arrows: they are requests sshd makes to its own kernel, the client never sees them.</p>
+<h3 id="inside-an-ssh-connection">Inside an SSH connection</h3>
+<p><img alt="The phases of an SSH connection" src="../images/ssh/schemas/ssh-connexion.png" /></p>
+<ol>
+<li><strong>TCP</strong>: the handshake above.</li>
+<li><strong>Versions</strong>: each side sends <code>SSH-2.0-OpenSSH_…</code> in clear text.</li>
+<li><strong>Key exchange</strong>: the lists of algorithms (<em>KEXINIT</em>), then Diffie-Hellman (curve25519) gives both sides the same secret; encryption and integrity keys are derived from it. After <em>NEWKEYS</em>, <strong>everything is encrypted</strong>. These keys are thrown away after the session (<em>forward secrecy</em>).</li>
+<li><strong>Server identity</strong>: sshd signs the exchange with its <strong>host key</strong> (<code>/etc/ssh/ssh_host_ed25519_key</code>). The client checks <code>~/.ssh/known_hosts</code>: first time, <em>Are you sure…?</em>; known, silence; changed, <em>REMOTE HOST IDENTIFICATION HAS CHANGED</em>.</li>
+<li><strong>Who are you</strong>: password (passed to <strong>PAM</strong>, like login and sudo, so the step 4 rules apply) or key (<code>~/.ssh/authorized_keys</code>).</li>
+<li><strong>Session</strong>: a channel, a pseudo-terminal, <code>fork</code>, <code>bash</code> under my UID.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Where</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/etc/ssh/sshd_config</code></td>
+<td>VM</td>
+<td>server settings (with a <strong>d</strong>)</td>
+</tr>
+<tr>
+<td><code>/etc/ssh/ssh_config</code></td>
+<td>PC</td>
+<td>client defaults</td>
+</tr>
+<tr>
+<td><code>~/.ssh/config</code></td>
+<td>PC</td>
+<td>my shortcuts (<code>Host borntoberoot</code>)</td>
+</tr>
+<tr>
+<td><code>/etc/ssh/ssh_host_*_key</code></td>
+<td>VM</td>
+<td>server identity</td>
+</tr>
+<tr>
+<td><code>~/.ssh/known_hosts</code></td>
+<td>PC</td>
+<td>servers already seen</td>
+</tr>
+<tr>
+<td><code>~/.ssh/authorized_keys</code></td>
+<td>VM</td>
+<td>public keys allowed to log in</td>
+</tr>
+</tbody>
+</table>
+<h3 id="diffie-hellman">Diffie-Hellman</h3>
+<p><img alt="Diffie-Hellman with formulas" src="../images/ssh/schemas/diffie-hellman-formules.png" /></p>
+<p>Public: a prime <strong>p</strong> and a generator <strong>g</strong>. Alice keeps a secret <strong>a</strong>, Bob a secret <strong>b</strong>. They exchange only <strong>A = gᵃ mod p</strong> and <strong>B = gᵇ mod p</strong>. Each one computes Bᵃ = Aᵇ = gᵃᵇ mod p: the <strong>same key</strong>, which never travelled on the network. (<em>mod</em> = the remainder of the division.)</p>
+<p><img alt="Diffie-Hellman with numbers" src="../images/ssh/schemas/diffie-hellman-nb.png" /></p>
+<p>With p = 23, g = 5, a = 6, b = 15: A = 8, B = 19, and both find <strong>2</strong>. The spy saw 23, 5, 8 and 19, but finding a from 8 = 5ᵃ mod 23 is the "discrete logarithm": easy with 23, impossible in practice with huge numbers. Limit: DH does not say <strong>who</strong> is on the other side, hence the host key signature.</p>
+<h3 id="sshd-config">sshd_config</h3>
+<p><code>/etc/ssh/sshd_config</code>: one setting per line, <code>Keyword value</code>. A line starting with <code>#</code> is a comment and is <strong>ignored</strong>; a commented line shows the default value.</p>
 <ul>
-<li><code>journalctl -u sshd</code> shows the service's messages: <code>Accepted password for &lt;login&gt; from 10.0.2.2 port …</code> or <code>Failed password</code>.</li>
-<li><code>last</code> lists past logins, <code>lastb</code> (root) the failed ones.</li>
-<li><code>who</code> shows current sessions, each SSH one on a <code>pts/N</code> terminal.</li>
+<li><code>Port 4242</code>: sshd does <code>bind(4242)</code> instead of 22.</li>
+<li><code>PermitRootLogin no</code>: root can never log in over SSH. Other values: <code>yes</code>, <code>prohibit-password</code> (key only, Rocky's default; <code>without-password</code> is its old name). For an attacker, <code>root</code> is a known login: only the password is left to guess. With <code>no</code>, I log in as my user and use <code>sudo</code>, which logs everything.</li>
 </ul>
-<p>Those <code>Failed password</code> lines are exactly what fail2ban reads in bonus 3.</p>
-<h3 id="restarting-safely">Restarting safely</h3>
-<p>A wrong line in <code>sshd_config</code> can lock me out of a server with no screen. The safe routine: check the syntax with <code>sshd -t</code>, restart the service, and <strong>keep the current session open</strong> while testing a new connection from a second terminal. If the new connection fails, the old one is still there to fix it. On the VM the console is always a backup, but on a real server it often is not.</p>
+<p><strong>Rocky's trap:</strong> <code>Include /etc/ssh/sshd_config.d/*.conf</code> is at the top, and for sshd <strong>the first value read wins</strong> (the opposite of sudo). A file in that folder with <code>PermitRootLogin yes</code> would win over my <code>no</code>.</p>
+<ul>
+<li><code>sshd -t</code>: checks the syntax (nothing printed = OK).</li>
+<li><code>sshd -T</code>: prints what sshd <strong>will really apply</strong>. <code>grep</code> shows what is <strong>written</strong>; <code>sshd -T</code> shows what is <strong>applied</strong>.</li>
+</ul>
+<h3 id="selinux">SELinux</h3>
+<p>The classic rights (<code>rwx</code>) have two limits: root passes everywhere, and a program has all the rights of its user. sshd runs as root: a flaw in sshd would give the whole machine.</p>
+<p><strong>SELinux</strong> (by the NSA and Red Hat, in the kernel since 2003) adds a <strong>second check</strong>. Each program has a <strong>list</strong> of what it may do; the kernel checks it at every action, <strong>root included</strong>. What is not in the list is refused. It is to programs what <code>sudoers</code> is to users.</p>
+<p><img alt="Two checks, before and after semanage" src="../images/ssh/schemas/selinux-simple.png" /></p>
+<p><strong>When is it called?</strong> Every time a program asks the kernel for something:</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>System call</th>
+<th>SELinux question</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>sshd takes port 4242</td>
+<td><code>bind(4242)</code></td>
+<td>may sshd use this port?</td>
+</tr>
+<tr>
+<td>sshd reads its config</td>
+<td><code>open("/etc/ssh/sshd_config")</code></td>
+<td>may sshd read this file?</td>
+</tr>
+<tr>
+<td>sshd reads its host key</td>
+<td><code>open("/etc/ssh/ssh_host_ed25519_key")</code></td>
+<td>may sshd read this key?</td>
+</tr>
+<tr>
+<td>sshd starts my bash</td>
+<td><code>execve("/bin/bash")</code></td>
+<td>may sshd start a shell?</td>
+</tr>
+<tr>
+<td>I type <code>cat file</code></td>
+<td><code>open("file")</code></td>
+<td>may my shell read it?</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Labels.</strong> Everything has a label <code>user:role:type:level</code>, for example <code>system_u:system_r:sshd_t:s0</code>. The <strong>type</strong> (ending in <code>_t</code>) is what matters: <code>sshd_t</code> (the sshd process), <code>sshd_key_t</code> (host keys), <code>ssh_port_t</code> (SSH ports). Rocky uses the <code>targeted</code> policy: services are confined, my own shell is <code>unconfined_t</code>.</p>
+<p><strong>Modes:</strong> <code>enforcing</code> (blocks and logs), <code>permissive</code> (logs only), <code>disabled</code> (off, not allowed). The boot mode is in <code>/etc/selinux/config</code>. Refusals are written to <code>/var/log/audit/audit.log</code> (<code>avc: denied</code>).</p>
+<p><img alt="sshd asks for port 4242" src="../images/ssh/schemas/selinux-sequence.png" /></p>
+<p>In the policy only <strong>22</strong> is a <code>ssh_port_t</code>. When sshd asks for 4242, SELinux says no and sshd does not start. Never disable SELinux to fix it: <strong>adapt the policy</strong>.</p>
+<h3 id="semanage">semanage</h3>
+<p><code>semanage</code> (<em>SELinux manage</em>) changes the policy <strong>permanently</strong> (it survives reboots). On a minimal install it comes with the <code>policycoreutils-python-utils</code> package.</p>
+<pre><code>semanage port -a -t ssh_port_t -p tcp 4242
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>port</code></td>
+<td>work on ports</td>
+</tr>
+<tr>
+<td><code>-a</code></td>
+<td>add</td>
+</tr>
+<tr>
+<td><code>-t ssh_port_t</code></td>
+<td>the label: "SSH port"</td>
+</tr>
+<tr>
+<td><code>-p tcp</code></td>
+<td>the protocol</td>
+</tr>
+<tr>
+<td><code>4242</code></td>
+<td>the port</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>semanage port -l &#124; grep ssh</code></td>
+<td>the SSH line: <code>22</code> before, <code>4242, 22</code> after</td>
+</tr>
+<tr>
+<td><code>semanage port -l -C</code></td>
+<td>only <strong>my</strong> changes</td>
+</tr>
+<tr>
+<td><code>semanage port -d -t ssh_port_t -p tcp 4242</code></td>
+<td>delete</td>
+</tr>
+<tr>
+<td><code>semanage port -m …</code></td>
+<td>modify a port that already has a label</td>
+</tr>
+</tbody>
+</table>
+<p>Adding a port reloads the policy in the kernel: the console prints <code>SELinux: Converting … SID table entries</code>. Harmless.</p>
+<h3 id="selinux-and-apparmor">SELinux and AppArmor</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><strong>SELinux</strong> (Rocky)</th>
+<th><strong>AppArmor</strong> (Debian)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Based on</td>
+<td><strong>labels</strong> on every object</td>
+<td>file <strong>paths</strong></td>
+</tr>
+<tr>
+<td>Rules</td>
+<td>one policy for the whole system</td>
+<td>one <strong>profile</strong> per program (<code>/etc/apparmor.d/</code>)</td>
+</tr>
+<tr>
+<td>Without a rule</td>
+<td>refused for confined services</td>
+<td>programs without a profile are not limited</td>
+</tr>
+<tr>
+<td>Modes</td>
+<td>enforcing / permissive / disabled</td>
+<td>enforce / complain</td>
+</tr>
+<tr>
+<td>Status</td>
+<td><code>sestatus</code></td>
+<td><code>aa-status</code></td>
+</tr>
+<tr>
+<td>Ports</td>
+<td>controlled (<code>semanage port</code>)</td>
+<td>port numbers not controlled</td>
+</tr>
+<tr>
+<td>Difficulty</td>
+<td>more complex, finer</td>
+<td>simpler to read and write</td>
+</tr>
+</tbody>
+</table>
+<p>That is why on Debian changing the SSH port is enough, while on Rocky SELinux must be told too.</p>
+<h3 id="why-the-firewall-already-in-step-5">Why the firewall already in step 5</h3>
+<p>firewalld is already active on Rocky and allows the <code>ssh</code> service, which for it means <strong>port 22</strong>. If sshd moves to 4242 without touching the firewall: sshd ✅, SELinux ✅, firewall ❌ → <em>Connection timed out</em>, and no way back in over SSH. So 4242 is opened now, only to avoid locking myself out. Step 6 does the rest: firewall at boot, and removing the <code>ssh</code> service so that <strong>only 4242</strong> stays open.</p>
+<h3 id="the-full-path-of-my-connection">The full path of my connection</h3>
+<p><img alt="The path of my SSH connection" src="../images/ssh/schemas/chemin-connexion.png" /></p>
+<ol>
+<li><code>ssh</code> connects to <strong>my own PC</strong> (<code>localhost:4242</code>): in NAT mode the VM (<code>10.0.2.15</code>) cannot be reached directly.</li>
+<li>A VirtualBox <strong>port forwarding</strong> rule sends PC 4242 → VM 4242. In the VM the client is seen as <code>10.0.2.2</code>, the NAT gateway.</li>
+<li>The <strong>firewall</strong> checks <code>4242/tcp</code>.</li>
+<li><strong>sshd</strong> (allowed by SELinux at boot) accepts, forks, checks that the login is not root, asks PAM for the password, starts bash.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Where it stops</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>Connection refused</em> / <em>Connection reset</em></td>
+<td>nobody listens: sshd stopped, wrong port, wrong VirtualBox rule</td>
+</tr>
+<tr>
+<td><em>Connection timed out</em></td>
+<td>the firewall drops the packets</td>
+</tr>
+<tr>
+<td><em>Permission denied</em></td>
+<td>wrong password, or root</td>
+</tr>
+</tbody>
+</table>
+<h3 id="losing-vs-code-during-this-step">Losing VS Code during this step</h3>
+<p><code>semanage</code> only changes SELinux's list, and editing <code>sshd_config</code> only changes a file on disk: the running sshd still listens on 22, so VS Code keeps working. The cut happens at <code>systemctl restart sshd</code>: sshd re-reads the file and moves to 4242 while VirtualBox still forwards to 22 (<em>Connection reset</em>). The open session survives (<code>KillMode=process</code>), but VS Code keeps opening new connections. Keep the VirtualBox window ready, restart sshd from there, change the rule's guest port to 4242, then reconnect. Details on the <a href="../tips.html">Tips page</a>.</p>
+<h3 id="key-points">Key points</h3>
+<ol>
+<li>sshd is a daemon started by systemd; it must be <code>enabled</code> and <code>active (running)</code>.</li>
+<li>sshd reads its config only at start: <code>sshd -t</code>, then <code>restart</code>.</li>
+<li>Files in <code>sshd_config.d/</code> come first and the first value wins: check with <code>sshd -T</code>.</li>
+<li>A restart does not cut the open session: test in a second terminal before closing it.</li>
+<li>Order: <code>semanage</code> → <code>sshd_config</code> → firewall → restart → VirtualBox rule.</li>
+<li>Final proof: <code>ss -tlnp</code> shows sshd <code>LISTEN</code> on 4242 and no longer on 22.</li>
+</ol>
 <h3 id="checking-it">Checking it</h3>
-<pre><code>sudo ss -tlnp | grep sshd             # listening on 4242, not 22
-sudo semanage port -l | grep ssh      # ssh_port_t  tcp  4242, 22
-getenforce                            # Enforcing
-sudo sshd -T | grep -Ei 'port|permitroot'
-ssh root@localhost -p 4242            # from the host: refused
-</code></pre>
-<p><code>ss</code> lists listening sockets (<code>-t</code> TCP, <code>-l</code> listening, <code>-n</code> numeric ports, <code>-p</code> owning process), the modern replacement for <code>netstat</code>.</p></article></div>
-<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#ssh-fr">SSH</a><a href="#port-4242-and-no-root-login-fr">Port 4242 et root interdit</a><a href="#selinux-and-the-ssh-port-fr">SELinux et le port SSH</a><a href="#reaching-the-vm-from-the-host-fr">Joindre la VM depuis l'hôte</a><a href="#passwords-and-keys-fr">Mots de passe et clés</a><a href="#logs-and-sessions-fr">Journaux et sessions</a><a href="#restarting-safely-fr">Redémarrer sans risque</a><a href="#checking-it-fr">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="ssh-fr">SSH</h3>
-<p>Un serveur n'a ni écran ni clavier : il s'administre <strong>à distance</strong>. <strong>SSH</strong> (Secure Shell) ouvre un terminal sur une machine distante à travers une connexion <strong>chiffrée</strong>. Il a remplacé Telnet, qui envoyait tout en clair, mots de passe compris.</p>
+<pre><code>systemctl is-enabled sshd                       # enabled
+sudo ss -tlnp | grep sshd                       # LISTEN on :4242 only
+sudo sshd -T | grep -E &quot;^port|^permitrootlogin&quot; # port 4242, permitrootlogin no
+getenforce                                      # Enforcing
+sestatus | grep -i mode                         # current + config file: enforcing
+sudo semanage port -l | grep ssh                # ssh_port_t tcp 4242, 22
+sudo firewall-cmd --list-ports                  # 4242/tcp
+ssh &lt;login&gt;@localhost -p 4242                   # works (from the PC)
+ssh root@localhost -p 4242                      # Permission denied
+sudo journalctl -u sshd -n 15                   # Accepted / Failed password for root
+</code></pre></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#ce-que-demande-le-sujet">Ce que demande le sujet</a><a href="#ssh-client-et-serveur">SSH, client et serveur</a><a href="#systemd-et-sshd">systemd et sshd</a><a href="#les-ports">Les ports</a><a href="#tcp-et-udp">TCP et UDP</a><a href="#la-poign-e-de-main-tcp-3-way-handshake">La poignée de main TCP (3-way handshake)</a><a href="#les-sockets-socket-bind-listen-accept-fork">Les sockets : socket, bind, listen, accept, fork</a><a href="#l-int-rieur-d-une-connexion-ssh">À l'intérieur d'une connexion SSH</a><a href="#diffie-hellman-fr">Diffie-Hellman</a><a href="#sshd-config-fr">sshd_config</a><a href="#selinux-fr">SELinux</a><a href="#semanage-fr">semanage</a><a href="#selinux-et-apparmor">SELinux et AppArmor</a><a href="#pourquoi-le-pare-feu-d-s-l-tape-5">Pourquoi le pare-feu dès l'étape 5</a><a href="#le-chemin-complet-de-ma-connexion">Le chemin complet de ma connexion</a><a href="#perdre-vs-code-pendant-cette-tape">Perdre VS Code pendant cette étape</a><a href="#retenir">À retenir</a><a href="#v-rification">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="ce-que-demande-le-sujet">Ce que demande le sujet</h3>
 <ul>
-<li>Le <strong>serveur</strong> <code>sshd</code> tourne sur la VM et écoute sur un port.</li>
-<li>Le <strong>client</strong> <code>ssh</code> tourne sur mon hôte et s'y connecte.</li>
+<li>Un service SSH qui tourne <strong>uniquement sur le port 4242</strong>.</li>
+<li><strong>Aucune connexion SSH en root.</strong></li>
+<li>Sur Rocky : SELinux <strong>actif au démarrage</strong>, et sa configuration <strong>adaptée</strong> au projet (ici : le port 4242).</li>
 </ul>
-<p>Ce qui se passe pendant une connexion :</p>
-<ol>
-<li>Connexion <strong>TCP</strong> au port du serveur.</li>
-<li><strong>Négociation</strong> des algorithmes.</li>
-<li><strong>Échange de clés</strong> (Diffie-Hellman / Curve25519) : les deux côtés calculent une <strong>clé de session</strong> commune sans jamais l'envoyer. Tout ce qui suit est chiffré avec elle (chiffrement symétrique, AES ou ChaCha20).</li>
-<li><strong>Authentification du serveur</strong> avec sa <strong>clé d'hôte</strong> (<code>/etc/ssh/ssh_host_*_key</code>). La première fois, le client affiche son empreinte et la garde dans <code>~/.ssh/known_hosts</code> ; si elle change un jour, le client prévient d'une possible attaque de l'homme du milieu.</li>
-<li><strong>Authentification de l'utilisateur</strong>, par mot de passe (vérifié par PAM, donc par la politique de mots de passe) ou par <strong>clé publique</strong> (plus sûr, la norme en entreprise).</li>
-<li>Le serveur lance mon shell dans un pseudo-terminal (<code>pts/0</code>).</li>
-</ol>
-<p>La configuration du serveur est <code>/etc/ssh/sshd_config</code>. Sur Rocky, il inclut d'abord <code>/etc/ssh/sshd_config.d/*.conf</code>, et <strong>la première valeur lue pour une option l'emporte</strong>. <code>sshd -t</code> vérifie la syntaxe ; <code>sshd -T</code> affiche la configuration réellement appliquée.</p>
-<h3 id="port-4242-and-no-root-login-fr">Port 4242 et root interdit</h3>
-<p>Une adresse IP désigne une <strong>machine</strong> ; un <strong>port</strong> (0–65535) désigne un <strong>service</strong> sur cette machine. Les ports en dessous de 1024 sont bien connus : 22 SSH, 80 HTTP, 443 HTTPS.</p>
-<p>Passer SSH de 22 à <strong>4242</strong> supprime l'essentiel du bruit des robots qui scannent Internet. Ce n'est <strong>pas</strong> une vraie sécurité à lui seul (un scan de ports le trouve en quelques secondes) ; la vraie protection vient du pare-feu, des mots de passe forts et du refus de root.</p>
-<p><strong><code>PermitRootLogin no</code></strong> refuse toute connexion SSH en root, même avec le bon mot de passe. root existe sur toutes les machines, donc un attaquant connaît déjà la moitié des identifiants ; sans lui, il doit deviner un nom d'utilisateur <strong>et</strong> son mot de passe, puis encore passer par sudo. Et chaque action peut être rattachée à une personne.</p>
-<h3 id="selinux-and-the-ssh-port-fr">SELinux et le port SSH</h3>
-<p>Les permissions Linux classiques (<code>rwx</code>, propriétaire/groupe/autres) sont du <strong>DAC</strong> : le propriétaire décide, et root contourne tout. <strong>SELinux</strong> ajoute du <strong>MAC</strong> (contrôle d'accès obligatoire) : une <strong>politique</strong> s'applique à chaque processus, root compris. Un accès doit passer les <strong>deux</strong> vérifications.</p>
-<p>SELinux met une <strong>étiquette</strong> (contexte) sur chaque fichier, processus et port, sous la forme <code>user:role:type:level</code> ; c'est le <strong>type</strong> qui compte le plus. La politique dit par exemple : « un processus de type <code>sshd_t</code> peut écouter sur les ports de type <code>ssh_port_t</code> ». Le port 4242 n'a pas ce type par défaut ; changer seulement le port dans <code>sshd_config</code> fait donc <strong>échouer le démarrage</strong> de sshd (<code>Bind to port 4242 failed: Permission denied</code>). C'est voulu : un sshd compromis ne peut pas ouvrir n'importe quel port. La solution est de donner au port 4242 le type <code>ssh_port_t</code> avec <strong><code>semanage port</code></strong>.</p>
+<p>Trois éléments doivent être d'accord pour que SSH marche sur 4242 : <strong>SELinux</strong>, <strong>sshd_config</strong> et le <strong>pare-feu</strong>.</p>
+<h3 id="ssh-client-et-serveur">SSH, client et serveur</h3>
+<p><strong>SSH</strong> (<em>Secure SHell</em>) ouvre un terminal sur une autre machine, à travers une connexion <strong>chiffrée</strong>. Il a remplacé Telnet, qui envoyait tout en clair, mots de passe compris. Il sert à trois choses : un terminal à distance, une commande à distance (<code>ssh … "sudo whoami"</code>), et la copie de fichiers (<code>scp</code>, <code>sftp</code>).</p>
+<ul>
+<li>Le <strong>serveur</strong> est un programme qui <strong>attend</strong> : <code>sshd</code>, dans la VM.</li>
+<li>Le <strong>client</strong> est un programme qui <strong>appelle</strong> : <code>ssh</code> sur mon PC (ou VS Code, qui l'utilise).</li>
+</ul>
+<p><code>sshd</code> est un <strong>daemon</strong> : il tourne en arrière-plan, tout le temps, sans terminal (<code>?</code> dans la colonne TTY de <code>ps</code>), avec un PPID de 1. Le nom vient du « démon de Maxwell », un assistant invisible de la physique ; la plupart des daemons finissent par <strong>d</strong> (<code>sshd</code>, <code>crond</code>, <code>chronyd</code>, <code>rsyslogd</code>).</p>
+<h3 id="systemd-et-sshd">systemd et sshd</h3>
+<p>systemd (PID 1) démarre, surveille, redémarre et arrête les daemons. Il lit une fiche, l'unité <code>/usr/lib/systemd/system/sshd.service</code> (<code>systemctl cat sshd</code>) :</p>
 <table>
 <thead>
 <tr>
-<th>Mode</th>
-<th>Effet</th>
+<th>Ligne</th>
+<th>Sens</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>Enforcing</strong></td>
-<td>la politique est appliquée : les actions interdites sont bloquées et journalisées</td>
+<td><code>After=network.target</code></td>
+<td>démarrer seulement quand le réseau est prêt</td>
 </tr>
 <tr>
-<td><strong>Permissive</strong></td>
-<td>rien n'est bloqué, tout ce qui l'aurait été est journalisé</td>
+<td><code>sshd-keygen.target</code></td>
+<td>créer les clés d'hôte (<code>/etc/ssh/ssh_host_*_key</code>) au premier démarrage</td>
 </tr>
 <tr>
-<td><strong>Disabled</strong></td>
-<td>SELinux éteint (interdit par le sujet)</td>
+<td><code>ExecStart=/usr/sbin/sshd -D</code></td>
+<td>la commande ; <code>-D</code> = ne pas se détacher, c'est systemd qui le garde en arrière-plan</td>
+</tr>
+<tr>
+<td><code>Type=notify</code></td>
+<td>sshd prévient systemd « prêt » une fois son port ouvert</td>
+</tr>
+<tr>
+<td><code>KillMode=process</code></td>
+<td>au redémarrage, seul le sshd parent est arrêté : les sessions ouvertes survivent</td>
+</tr>
+<tr>
+<td><code>Restart=on-failure</code>, <code>RestartSec=42s</code></td>
+<td>relancé 42 s après un plantage</td>
+</tr>
+<tr>
+<td><code>WantedBy=multi-user.target</code></td>
+<td>fait partie du démarrage normal</td>
 </tr>
 </tbody>
 </table>
-<p>Les refus (« AVC denied ») sont journalisés dans <code>/var/log/audit/audit.log</code> ; <code>ausearch -m avc -ts recent</code> affiche les plus récents.</p>
-<h3 id="reaching-the-vm-from-the-host-fr">Joindre la VM depuis l'hôte</h3>
-<p>En mode NAT, la VM (<code>10.0.2.15</code>) est invisible depuis mon PC. Une règle de <strong>redirection de port</strong> dans VirtualBox lui dit : « tout ce qui arrive sur le port 4242 de l'hôte va au port 4242 de la VM ». Ensuite, <code>ssh &lt;utilisateur&gt;@localhost -p 4242</code> fonctionne depuis l'hôte.</p>
-<h3 id="passwords-and-keys-fr">Mots de passe et clés</h3>
-<p>La connexion par mot de passe est autorisée par le sujet et protégée par la politique de l'étape 4. En pratique, les administrateurs préfèrent les <strong>clés</strong> :</p>
+<ul>
+<li><code>systemctl start</code> = maintenant, <code>enable</code> = à chaque démarrage (un lien dans <code>multi-user.target.wants/</code>).</li>
+<li>sshd lit <code>sshd_config</code> <strong>seulement quand il démarre</strong> : après une modification, <code>sshd -t</code>, puis <code>systemctl restart sshd</code>.</li>
+<li><code>systemctl status sshd</code> et <code>journalctl -u sshd</code> disent pourquoi il ne démarre pas.</li>
+</ul>
+<h3 id="les-ports">Les ports</h3>
+<p>Une adresse IP désigne une <strong>machine</strong> ; un <strong>port</strong> (0 à 65535) désigne <strong>quel programme</strong> de cette machine reçoit un paquet. Chaque paquet porte deux ports : la destination (4242, sshd) et un port de départ choisi au hasard par le client.</p>
+<ul>
+<li>Un seul programme peut écouter sur un port donné.</li>
+<li>Les ports 0 à 1023 sont « bien connus » et réservés à root : 22 = SSH, 80 = HTTP, 443 = HTTPS.</li>
+<li>Le port 22 est le premier scanné par les robots d'Internet. Passer à 4242 réduit ce bruit mais n'est pas une vraie protection : interdire root et avoir de bons mots de passe, si.</li>
+</ul>
+<h3 id="tcp-et-udp">TCP et UDP</h3>
 <table>
 <thead>
 <tr>
 <th></th>
-<th>Mot de passe</th>
-<th>Paire de clés</th>
+<th><strong>TCP</strong></th>
+<th><strong>UDP</strong></th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Ce qui est envoyé</td>
-<td>le mot de passe lui-même, dans le tunnel chiffré</td>
-<td>une <strong>signature</strong> qui prouve que je détiens la clé privée</td>
+<td>Connexion</td>
+<td>oui, poignée de main d'abord</td>
+<td>non, envoie directement</td>
 </tr>
 <tr>
-<td>Devinable</td>
-<td>oui, par force brute</td>
-<td>non : des milliers de bits d'aléatoire</td>
+<td>Tout arrive ?</td>
+<td>oui : accusés de réception, renvoi si perdu</td>
+<td>pas garanti</td>
 </tr>
 <tr>
-<td>Si le serveur est compromis</td>
-<td>l'attaquant peut le capturer</td>
-<td>la clé privée ne quitte jamais mon PC</td>
+<td>Dans l'ordre ?</td>
+<td>oui, numéroté</td>
+<td>pas garanti</td>
 </tr>
 <tr>
-<td>Stocké</td>
-<td>dans ma tête</td>
-<td><code>~/.ssh/id_ed25519</code> sur le client, la moitié publique dans <code>~/.ssh/authorized_keys</code> sur le serveur</td>
+<td>Exemples</td>
+<td>SSH, web, mail</td>
+<td>DNS, appels vidéo, jeux, NTP</td>
 </tr>
 </tbody>
 </table>
-<p>Avec des clés, <code>PasswordAuthentication no</code> peut ensuite fermer complètement la connexion par mot de passe. Ce n'est pas exigé ici, mais c'est l'étape suivante dans un vrai déploiement.</p>
-<h3 id="logs-and-sessions-fr">Journaux et sessions</h3>
-<p>Chaque connexion, acceptée ou refusée, est enregistrée :</p>
-<ul>
-<li><code>journalctl -u sshd</code> affiche les messages du service : <code>Accepted password for &lt;login&gt; from 10.0.2.2 port …</code> ou <code>Failed password</code>.</li>
-<li><code>last</code> liste les connexions passées, <code>lastb</code> (root) les échecs.</li>
-<li><code>who</code> affiche les sessions en cours, chaque session SSH sur un terminal <code>pts/N</code>.</li>
-</ul>
-<p>Ces lignes <code>Failed password</code> sont exactement ce que lit fail2ban dans le bonus 3.</p>
-<h3 id="restarting-safely-fr">Redémarrer sans risque</h3>
-<p>Une mauvaise ligne dans <code>sshd_config</code> peut m'enfermer dehors d'un serveur sans écran. La routine sûre : vérifier la syntaxe avec <code>sshd -t</code>, redémarrer le service, et <strong>garder la session actuelle ouverte</strong> pendant qu'on teste une nouvelle connexion depuis un second terminal. Si la nouvelle connexion échoue, l'ancienne est toujours là pour réparer. Sur la VM, la console est toujours un recours, mais sur un vrai serveur, souvent non.</p>
-<h3 id="checking-it-fr">Vérification</h3>
-<pre><code>sudo ss -tlnp | grep sshd             # écoute sur 4242, pas sur 22
-sudo semanage port -l | grep ssh      # ssh_port_t  tcp  4242, 22
-getenforce                            # Enforcing
-sudo sshd -T | grep -Ei 'port|permitroot'
-ssh root@localhost -p 4242            # depuis l'hôte : refusé
+<p>SSH utilise TCP : chaque touche tapée doit arriver, dans l'ordre. D'où <code>ss -t</code> et <code>4242/tcp</code> dans le pare-feu.</p>
+<h3 id="la-poign-e-de-main-tcp-3-way-handshake">La poignée de main TCP (3-way handshake)</h3>
+<p><img alt="La poignée de main TCP" src="../images/ssh/schemas/3way-handshake.png" /></p>
+<ol>
+<li><strong>SYN</strong> (seq = x) : « je veux parler, je commence à x ».</li>
+<li><strong>SYN-ACK</strong> (seq = y, ack = x + 1) : « reçu ton x, moi je commence à y ».</li>
+<li><strong>ACK</strong> (ack = y + 1) : « reçu ton y ». Les deux côtés sont <code>ESTABLISHED</code>.</li>
+</ol>
+<p>Trois messages, parce que <strong>chaque côté</strong> a besoin de la preuve que son propre message est arrivé. SYN et ACK sont des bits de l'en-tête TCP. Le noyau fait la poignée de main tout seul ; <code>accept()</code> réveille sshd ensuite.</p>
+<p><strong>Le numéro de départ (ISN) est aléatoire.</strong> Il est choisi par le noyau de chaque côté (32 bits, RFC 6528 : une horloge plus un hachage secret des adresses et des ports). Deux raisons :</p>
+<ol>
+<li><strong>Sécurité</strong> : avec un numéro devinable, un attaquant pourrait fabriquer des paquets avec les bons numéros et les glisser dans une connexion, ou se faire passer pour une autre machine. La célèbre attaque de Kevin Mitnick en 1994 exploitait des ISN prévisibles.</li>
+<li><strong>Les vieux paquets</strong> : si une connexion est fermée puis rouverte avec les mêmes ports, un paquet en retard de l'ancienne tombe en dehors de la plage attendue et il est jeté.</li>
+</ol>
+<p>En cas d'échec : personne n'écoute → <strong>RST</strong>, <em>Connection refused</em> ; un pare-feu jette le SYN → <em>Connection timed out</em>.</p>
+<h3 id="les-sockets-socket-bind-listen-accept-fork">Les sockets : socket, bind, listen, accept, fork</h3>
+<p>Un programme ne peut pas utiliser le réseau seul : il <strong>demande au noyau</strong> par des <strong>appels système</strong>. Un <strong>socket</strong> est l'objet que le noyau crée pour qu'un programme puisse envoyer et recevoir des données sur le réseau ; le programme reçoit un numéro de descripteur de fichier, comme pour un fichier ouvert.</p>
+<p><img alt="socket, bind, listen, accept, fork" src="../images/ssh/schemas/sockets-ssh.png" /></p>
+<p><strong>Serveur (sshd, au démarrage) :</strong> <code>socket()</code> crée un socket → <code>bind(4242)</code> l'attache au port 4242 → <code>listen()</code> accepte les connexions (<code>LISTEN</code>) → <code>accept()</code> attend.</p>
+<p><strong>Client (ssh) :</strong> <code>socket()</code> → <code>connect(VM, 4242)</code> → les noyaux font SYN, SYN-ACK, ACK.</p>
+<p><strong>Un client arrive :</strong> <code>accept()</code> renvoie un <strong>nouveau socket</strong> pour ce client → <code>fork()</code> crée une copie de sshd : l'<strong>enfant</strong> s'occupe du client, le <strong>parent</strong> retourne à <code>accept()</code>. L'enfant fait la poignée de main SSH, puis lance <code>bash</code> sous mon UID sur <code>/dev/pts/N</code>. Ensuite <code>read()</code>/<code>write()</code>, et <code>close()</code> au moment du <code>exit</code>.</p>
+<pre><code>  CLIENT (PC)                        SERVEUR (VM)
+      |                              [ socket() ]
+      |                              [ bind(4242) ]
+      |                              [ listen() ]
+      |                              [ accept() ]  ← attend
+ [ socket() ]                             |
+ [ connect() ]                            |
+      | ---------- SYN ----------------&gt; |
+      | &lt;-------- SYN-ACK -------------- |
+      | ---------- ACK ----------------&gt; |
+      |                              accept() se termine
+      |                              [ fork() ]
+      | &lt;====== échange SSH ===========&gt; |
+      | &lt;====== données chiffrées =====&gt; |
+ [ close() ] ------- FIN --------------&gt; [ close() ]
 </code></pre>
-<p><code>ss</code> liste les sockets à l'écoute (<code>-t</code> TCP, <code>-l</code> à l'écoute, <code>-n</code> ports en chiffres, <code>-p</code> processus propriétaire) ; c'est le remplaçant moderne de <code>netstat</code>.</p></article></div>
-<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/05-ssh-1.png" alt="sudo ss -tlnp | grep sshd"> --><div class="slot">Screenshot 1<small>images/05-ssh-1.png</small></div><figcaption><code>sudo ss -tlnp | grep sshd</code> · listening on 4242, not 22</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/05-ssh-2.png" alt="sudo semanage port -l | grep ssh"> --><div class="slot">Screenshot 2<small>images/05-ssh-2.png</small></div><figcaption><code>sudo semanage port -l | grep ssh</code> · ssh_port_t  tcp  4242, 22</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/05-ssh-3.png" alt="getenforce"> --><div class="slot">Screenshot 3<small>images/05-ssh-3.png</small></div><figcaption><code>getenforce</code> · Enforcing</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/05-ssh-4.png" alt="sudo sshd -T | grep -Ei &#x27;port|permitroot&#x27;"> --><div class="slot">Screenshot 4<small>images/05-ssh-4.png</small></div><figcaption><code>sudo sshd -T | grep -Ei &#x27;port|permitroot&#x27;</code></figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/05-ssh-5.png" alt="ssh root@localhost -p 4242"> --><div class="slot">Screenshot 5<small>images/05-ssh-5.png</small></div><figcaption><code>ssh root@localhost -p 4242</code> · from the host: refused</figcaption></figure></div></section><div class="pn"><a href="04-passwords.html"><small>← Previous</small>Password policy</a><a class="r" href="06-firewall.html"><small>Next →</small>Firewall</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
+<p><strong>Règle pour le dessiner :</strong> une case = quelque chose qui se passe <strong>dans</strong> une machine ; une flèche = un message qui <strong>traverse le réseau</strong>. <code>bind</code>, <code>listen</code> et <code>accept</code> sont des cases, jamais des flèches : ce sont des demandes de sshd à son propre noyau, le client ne les voit jamais.</p>
+<h3 id="l-int-rieur-d-une-connexion-ssh">À l'intérieur d'une connexion SSH</h3>
+<p><img alt="Les phases d'une connexion SSH" src="../images/ssh/schemas/ssh-connexion.png" /></p>
+<ol>
+<li><strong>TCP</strong> : la poignée de main ci-dessus.</li>
+<li><strong>Versions</strong> : chaque côté envoie <code>SSH-2.0-OpenSSH_…</code> en clair.</li>
+<li><strong>Échange de clés</strong> : les listes d'algorithmes (<em>KEXINIT</em>), puis Diffie-Hellman (curve25519) donne aux deux côtés le même secret ; on en tire les clés de chiffrement et d'intégrité. Après <em>NEWKEYS</em>, <strong>tout est chiffré</strong>. Ces clés sont jetées après la session (<em>forward secrecy</em>).</li>
+<li><strong>Identité du serveur</strong> : sshd signe l'échange avec sa <strong>clé d'hôte</strong> (<code>/etc/ssh/ssh_host_ed25519_key</code>). Le client vérifie <code>~/.ssh/known_hosts</code> : première fois, <em>Are you sure…?</em> ; déjà connue, rien ; changée, <em>REMOTE HOST IDENTIFICATION HAS CHANGED</em>.</li>
+<li><strong>Qui es-tu</strong> : mot de passe (transmis à <strong>PAM</strong>, comme login et sudo, donc les règles de l'étape 4 s'appliquent) ou clé (<code>~/.ssh/authorized_keys</code>).</li>
+<li><strong>Session</strong> : un canal, un pseudo-terminal, <code>fork</code>, <code>bash</code> sous mon UID.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Fichier</th>
+<th>Où</th>
+<th>Rôle</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/etc/ssh/sshd_config</code></td>
+<td>VM</td>
+<td>réglages du serveur (avec un <strong>d</strong>)</td>
+</tr>
+<tr>
+<td><code>/etc/ssh/ssh_config</code></td>
+<td>PC</td>
+<td>réglages par défaut du client</td>
+</tr>
+<tr>
+<td><code>~/.ssh/config</code></td>
+<td>PC</td>
+<td>mes raccourcis (<code>Host borntoberoot</code>)</td>
+</tr>
+<tr>
+<td><code>/etc/ssh/ssh_host_*_key</code></td>
+<td>VM</td>
+<td>identité du serveur</td>
+</tr>
+<tr>
+<td><code>~/.ssh/known_hosts</code></td>
+<td>PC</td>
+<td>serveurs déjà vus</td>
+</tr>
+<tr>
+<td><code>~/.ssh/authorized_keys</code></td>
+<td>VM</td>
+<td>clés publiques autorisées</td>
+</tr>
+</tbody>
+</table>
+<h3 id="diffie-hellman-fr">Diffie-Hellman</h3>
+<p><img alt="Diffie-Hellman avec les formules" src="../images/ssh/schemas/diffie-hellman-formules.png" /></p>
+<p>Public : un nombre premier <strong>p</strong> et un générateur <strong>g</strong>. Alice garde un secret <strong>a</strong>, Bob un secret <strong>b</strong>. Ils n'échangent que <strong>A = gᵃ mod p</strong> et <strong>B = gᵇ mod p</strong>. Chacun calcule Bᵃ = Aᵇ = gᵃᵇ mod p : la <strong>même clé</strong>, qui n'a jamais circulé sur le réseau. (<em>mod</em> = le reste de la division.)</p>
+<p><img alt="Diffie-Hellman avec des nombres" src="../images/ssh/schemas/diffie-hellman-nb.png" /></p>
+<p>Avec p = 23, g = 5, a = 6, b = 15 : A = 8, B = 19, et les deux trouvent <strong>2</strong>. L'espion a vu 23, 5, 8 et 19, mais retrouver a à partir de 8 = 5ᵃ mod 23, c'est le « logarithme discret » : facile avec 23, impossible en pratique avec d'énormes nombres. Limite : DH ne dit pas <strong>qui</strong> est en face, d'où la signature de la clé d'hôte.</p>
+<h3 id="sshd-config-fr">sshd_config</h3>
+<p><code>/etc/ssh/sshd_config</code> : un réglage par ligne, <code>MotClé valeur</code>. Une ligne qui commence par <code>#</code> est un commentaire et elle est <strong>ignorée</strong> ; une ligne commentée montre la valeur par défaut.</p>
+<ul>
+<li><code>Port 4242</code> : sshd fait <code>bind(4242)</code> au lieu de 22.</li>
+<li><code>PermitRootLogin no</code> : root ne peut jamais se connecter en SSH. Autres valeurs : <code>yes</code>, <code>prohibit-password</code> (clé seulement, le défaut de Rocky ; <code>without-password</code> est son ancien nom). Pour un attaquant, <code>root</code> est un login connu : il n'a plus que le mot de passe à deviner. Avec <code>no</code>, je me connecte avec mon utilisateur et j'utilise <code>sudo</code>, qui enregistre tout.</li>
+</ul>
+<p><strong>Le piège de Rocky :</strong> <code>Include /etc/ssh/sshd_config.d/*.conf</code> est tout en haut, et pour sshd <strong>la première valeur lue gagne</strong> (l'inverse de sudo). Un fichier de ce dossier avec <code>PermitRootLogin yes</code> passerait avant mon <code>no</code>.</p>
+<ul>
+<li><code>sshd -t</code> : vérifie la syntaxe (rien d'affiché = OK).</li>
+<li><code>sshd -T</code> : affiche ce que sshd <strong>appliquera vraiment</strong>. <code>grep</code> montre ce qui est <strong>écrit</strong> ; <code>sshd -T</code> montre ce qui est <strong>appliqué</strong>.</li>
+</ul>
+<h3 id="selinux-fr">SELinux</h3>
+<p>Les droits classiques (<code>rwx</code>) ont deux limites : root passe partout, et un programme a tous les droits de son utilisateur. sshd tourne en root : une faille dans sshd donnerait toute la machine.</p>
+<p><strong>SELinux</strong> (de la NSA et Red Hat, dans le noyau depuis 2003) ajoute une <strong>deuxième vérification</strong>. Chaque programme a une <strong>liste</strong> de ce qu'il a le droit de faire ; le noyau la vérifie à chaque action, <strong>root compris</strong>. Ce qui n'est pas dans la liste est refusé. C'est pour les programmes ce que <code>sudoers</code> est pour les utilisateurs.</p>
+<p><img alt="Deux contrôles, avant et après semanage" src="../images/ssh/schemas/selinux-simple.png" /></p>
+<p><strong>Quand est-il appelé ?</strong> Chaque fois qu'un programme demande quelque chose au noyau :</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Appel système</th>
+<th>Question de SELinux</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>sshd prend le port 4242</td>
+<td><code>bind(4242)</code></td>
+<td>sshd peut-il utiliser ce port ?</td>
+</tr>
+<tr>
+<td>sshd lit sa config</td>
+<td><code>open("/etc/ssh/sshd_config")</code></td>
+<td>sshd peut-il lire ce fichier ?</td>
+</tr>
+<tr>
+<td>sshd lit sa clé d'hôte</td>
+<td><code>open("/etc/ssh/ssh_host_ed25519_key")</code></td>
+<td>sshd peut-il lire cette clé ?</td>
+</tr>
+<tr>
+<td>sshd lance mon bash</td>
+<td><code>execve("/bin/bash")</code></td>
+<td>sshd peut-il lancer un shell ?</td>
+</tr>
+<tr>
+<td>je tape <code>cat fichier</code></td>
+<td><code>open("fichier")</code></td>
+<td>mon shell peut-il le lire ?</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Les étiquettes.</strong> Tout a une étiquette <code>utilisateur:rôle:type:niveau</code>, par exemple <code>system_u:system_r:sshd_t:s0</code>. Le <strong>type</strong> (qui finit par <code>_t</code>) est ce qui compte : <code>sshd_t</code> (le processus sshd), <code>sshd_key_t</code> (les clés d'hôte), <code>ssh_port_t</code> (les ports SSH). Rocky utilise la politique <code>targeted</code> : les services sont enfermés, mon propre shell est <code>unconfined_t</code>.</p>
+<p><strong>Les modes :</strong> <code>enforcing</code> (bloque et enregistre), <code>permissive</code> (enregistre seulement), <code>disabled</code> (éteint, interdit). Le mode au démarrage est dans <code>/etc/selinux/config</code>. Les refus sont écrits dans <code>/var/log/audit/audit.log</code> (<code>avc: denied</code>).</p>
+<p><img alt="sshd demande le port 4242" src="../images/ssh/schemas/selinux-sequence.png" /></p>
+<p>Dans la politique, seul <strong>22</strong> est un <code>ssh_port_t</code>. Quand sshd demande 4242, SELinux dit non et sshd ne démarre pas. Ne jamais désactiver SELinux pour régler ça : <strong>adapter la politique</strong>.</p>
+<h3 id="semanage-fr">semanage</h3>
+<p><code>semanage</code> (<em>SELinux manage</em>) modifie la politique de façon <strong>permanente</strong> (elle reste après un redémarrage). Sur une installation minimale, il vient du paquet <code>policycoreutils-python-utils</code>.</p>
+<pre><code>semanage port -a -t ssh_port_t -p tcp 4242
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Morceau</th>
+<th>Rôle</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>port</code></td>
+<td>travailler sur les ports</td>
+</tr>
+<tr>
+<td><code>-a</code></td>
+<td>ajouter</td>
+</tr>
+<tr>
+<td><code>-t ssh_port_t</code></td>
+<td>l'étiquette : « port SSH »</td>
+</tr>
+<tr>
+<td><code>-p tcp</code></td>
+<td>le protocole</td>
+</tr>
+<tr>
+<td><code>4242</code></td>
+<td>le port</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Commande</th>
+<th>Rôle</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>semanage port -l &#124; grep ssh</code></td>
+<td>la ligne SSH : <code>22</code> avant, <code>4242, 22</code> après</td>
+</tr>
+<tr>
+<td><code>semanage port -l -C</code></td>
+<td>seulement <strong>mes</strong> changements</td>
+</tr>
+<tr>
+<td><code>semanage port -d -t ssh_port_t -p tcp 4242</code></td>
+<td>supprimer</td>
+</tr>
+<tr>
+<td><code>semanage port -m …</code></td>
+<td>modifier un port qui a déjà une étiquette</td>
+</tr>
+</tbody>
+</table>
+<p>Ajouter un port recharge la politique dans le noyau : la console affiche <code>SELinux: Converting … SID table entries</code>. Sans danger.</p>
+<h3 id="selinux-et-apparmor">SELinux et AppArmor</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><strong>SELinux</strong> (Rocky)</th>
+<th><strong>AppArmor</strong> (Debian)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Se base sur</td>
+<td>des <strong>étiquettes</strong> sur chaque objet</td>
+<td>les <strong>chemins</strong> des fichiers</td>
+</tr>
+<tr>
+<td>Règles</td>
+<td>une politique pour tout le système</td>
+<td>un <strong>profil</strong> par programme (<code>/etc/apparmor.d/</code>)</td>
+</tr>
+<tr>
+<td>Sans règle</td>
+<td>refusé pour les services enfermés</td>
+<td>les programmes sans profil ne sont pas limités</td>
+</tr>
+<tr>
+<td>Modes</td>
+<td>enforcing / permissive / disabled</td>
+<td>enforce / complain</td>
+</tr>
+<tr>
+<td>État</td>
+<td><code>sestatus</code></td>
+<td><code>aa-status</code></td>
+</tr>
+<tr>
+<td>Ports</td>
+<td>contrôlés (<code>semanage port</code>)</td>
+<td>numéros de port non contrôlés</td>
+</tr>
+<tr>
+<td>Difficulté</td>
+<td>plus complexe, plus fin</td>
+<td>plus simple à lire et à écrire</td>
+</tr>
+</tbody>
+</table>
+<p>C'est pour ça que sur Debian, changer le port SSH suffit, alors que sur Rocky il faut aussi prévenir SELinux.</p>
+<h3 id="pourquoi-le-pare-feu-d-s-l-tape-5">Pourquoi le pare-feu dès l'étape 5</h3>
+<p>firewalld est déjà actif sur Rocky et autorise le service <code>ssh</code>, qui pour lui veut dire <strong>port 22</strong>. Si sshd passe sur 4242 sans toucher au pare-feu : sshd ✅, SELinux ✅, pare-feu ❌ → <em>Connection timed out</em>, et plus aucun moyen de revenir en SSH. On ouvre donc 4242 maintenant, seulement pour ne pas se bloquer dehors. L'étape 6 fait le reste : le pare-feu au démarrage, et le retrait du service <code>ssh</code> pour que <strong>seul 4242</strong> reste ouvert.</p>
+<h3 id="le-chemin-complet-de-ma-connexion">Le chemin complet de ma connexion</h3>
+<p><img alt="Le chemin de ma connexion SSH" src="../images/ssh/schemas/chemin-connexion.png" /></p>
+<ol>
+<li><code>ssh</code> se connecte à <strong>mon propre PC</strong> (<code>localhost:4242</code>) : en mode NAT, la VM (<code>10.0.2.15</code>) n'est pas joignable directement.</li>
+<li>Une règle de <strong>redirection de port</strong> VirtualBox envoie PC 4242 → VM 4242. Dans la VM, le client apparaît comme <code>10.0.2.2</code>, la passerelle NAT.</li>
+<li>Le <strong>pare-feu</strong> vérifie <code>4242/tcp</code>.</li>
+<li><strong>sshd</strong> (autorisé par SELinux au démarrage) accepte, fait un fork, vérifie que le login n'est pas root, demande le mot de passe à PAM, lance bash.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Où ça bloque</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>Connection refused</em> / <em>Connection reset</em></td>
+<td>personne n'écoute : sshd arrêté, mauvais port, mauvaise règle VirtualBox</td>
+</tr>
+<tr>
+<td><em>Connection timed out</em></td>
+<td>le pare-feu jette les paquets</td>
+</tr>
+<tr>
+<td><em>Permission denied</em></td>
+<td>mauvais mot de passe, ou root</td>
+</tr>
+</tbody>
+</table>
+<h3 id="perdre-vs-code-pendant-cette-tape">Perdre VS Code pendant cette étape</h3>
+<p><code>semanage</code> ne change que la liste de SELinux, et modifier <code>sshd_config</code> ne change qu'un fichier sur le disque : le sshd qui tourne écoute toujours sur 22, donc VS Code continue de marcher. La coupure arrive au <code>systemctl restart sshd</code> : sshd relit le fichier et passe sur 4242 alors que VirtualBox envoie encore vers 22 (<em>Connection reset</em>). La session ouverte survit (<code>KillMode=process</code>), mais VS Code ouvre sans arrêt de nouvelles connexions. Garder la fenêtre VirtualBox prête, redémarrer sshd depuis elle, mettre le port invité de la règle à 4242, puis se reconnecter. Les détails sont sur la page <a href="../tips.html">Astuces</a>.</p>
+<h3 id="retenir">À retenir</h3>
+<ol>
+<li>sshd est un daemon lancé par systemd ; il doit être <code>enabled</code> et <code>active (running)</code>.</li>
+<li>sshd ne lit sa config qu'au démarrage : <code>sshd -t</code>, puis <code>restart</code>.</li>
+<li>Les fichiers de <code>sshd_config.d/</code> passent d'abord et la première valeur gagne : vérifier avec <code>sshd -T</code>.</li>
+<li>Un restart ne coupe pas la session ouverte : tester dans un deuxième terminal avant de la fermer.</li>
+<li>L'ordre : <code>semanage</code> → <code>sshd_config</code> → pare-feu → restart → règle VirtualBox.</li>
+<li>La preuve finale : <code>ss -tlnp</code> montre sshd en <code>LISTEN</code> sur 4242 et plus sur 22.</li>
+</ol>
+<h3 id="v-rification">Vérification</h3>
+<pre><code>systemctl is-enabled sshd                       # enabled
+sudo ss -tlnp | grep sshd                       # LISTEN sur :4242 seulement
+sudo sshd -T | grep -E &quot;^port|^permitrootlogin&quot; # port 4242, permitrootlogin no
+getenforce                                      # Enforcing
+sestatus | grep -i mode                         # actuel + fichier de config : enforcing
+sudo semanage port -l | grep ssh                # ssh_port_t tcp 4242, 22
+sudo firewall-cmd --list-ports                  # 4242/tcp
+ssh &lt;login&gt;@localhost -p 4242                   # marche (depuis le PC)
+ssh root@localhost -p 4242                      # Permission denied
+sudo journalctl -u sshd -n 15                   # Accepted / Failed password for root
+</code></pre></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div data-l="en"><div class="call tip"><b>⚠️ Keep the VirtualBox window ready.</b> Steps 1 to 6 are done from VS Code (connected over SSH): they change files, not the running sshd. At step 7 the restart moves sshd to 4242 and VS Code loses its connection, so that part is done in the VM window. Why: see the <a href="../tips.html">Tips page</a>.</div>
+<h3 class="ph3" id="p5-state">1. Where sshd stands</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo systemctl status sshd
+systemctl is-enabled sshd
+sudo ss -tlnp
+ps -ef --forest | grep -B1 -A3 &quot;sshd&quot;</code></pre><ul><li><code>systemctl status</code> is the daemon running, since when, with which PID, plus its last log lines (<code>q</code> to quit)</li><li><code>is-enabled</code> does it start at boot? (<code>enabled</code>)</li><li><code>ss -tlnp</code> sockets: <code>-t</code> TCP, <code>-l</code> listening, <code>-n</code> numbers, <code>-p</code> program</li><li><code>grep -B1 -A3</code> keep the matching lines plus 1 line <em>before</em> and 3 <em>after</em></li></ul></div>
+<figure class="step"><a href="../images/ssh/01-sshd-status.jpg" target="_blank"><img src="../images/ssh/01-sshd-status.jpg" alt="Running… on 22" loading="lazy"></a><figcaption><b class="st">Running… on 22</b><p><code>enabled</code> and <code>active (running)</code>; main PID <b>1202</b>, <code>sshd -D [listener]</code>: the parent waiting in <code>accept()</code>, <code>-D</code> as in the unit file. The log says it all: <b>Server listening on 0.0.0.0 port 22</b>. <code>Accepted password for haait-ba from 10.0.2.2 port 50620</code> is my VS Code connection: 10.0.2.2 is VirtualBox, 50620 the random source port.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/02-is-enabled-ss.jpg" target="_blank"><img src="../images/ssh/02-is-enabled-ss.jpg" alt="The bind(), for real" loading="lazy"></a><figcaption><b class="st">The bind(), for real</b><p>Two <code>sshd</code> sockets in <code>LISTEN</code> on <code>:22</code> (IPv4 and IPv6); <code>fd=7</code> and <code>fd=8</code> are their file descriptors. The <code>code-…</code> and <code>MainThread</code> lines on <code>127.0.0.1</code> are the server VS Code installed in the VM, reachable only from inside.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/03-ps-forest-sshd.jpg" target="_blank"><img src="../images/ssh/03-ps-forest-sshd.jpg" alt="The fork, for real" loading="lazy"></a><figcaption><b class="st">The fork, for real</b><p><code>1202 sshd [listener]</code> (root, PPID 1) → <code>1359 sshd-session [priv]</code> (root, the child for my connection) → <code>1365 sshd-session: haait-ba@notty</code> (switches to my account) → <code>-bash</code> → the VS Code server. Recent OpenSSH names the child <code>sshd-session</code>; <em>notty</em>: no terminal, VS Code runs commands. TTY <code>?</code> everywhere: no terminal attached.</p></figcaption></figure>
+<h3 class="ph3" id="p5-selinux">2. SELinux</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>getenforce
+sestatus
+sudo semanage port -l | grep ssh</code></pre><ul><li><code>getenforce</code> the current mode in one word</li><li><code>sestatus</code> the details: current mode, boot mode, policy</li><li><code>semanage port -l</code> <em>list</em> the labels of all ports; <code>grep ssh</code> keeps the SSH line</li></ul></div>
+<figure class="step"><a href="../images/ssh/04-getenforce-sestatus.jpg" target="_blank"><img src="../images/ssh/04-getenforce-sestatus.jpg" alt="Enforcing, now and at boot" loading="lazy"></a><figcaption><b class="st">Enforcing, now and at boot</b><p><code>Current mode: enforcing</code> (now) and <code>Mode from config file: enforcing</code> (at boot, from <code>/etc/selinux/config</code>): exactly what the subject asks. <code>Loaded policy name: targeted</code>: services are confined. Then <code>semanage: command not found</code>: not part of a minimal install.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo dnf install -y policycoreutils-python-utils
+sudo semanage port -l | grep ssh</code></pre><ul><li><code>dnf install</code> installs a package; <code>-y</code> answers yes</li><li><code>policycoreutils-python-utils</code> the package that provides <code>semanage</code></li></ul></div>
+<figure class="step"><a href="../images/ssh/05-install-semanage.jpg" target="_blank"><img src="../images/ssh/05-install-semanage.jpg" alt="Installing semanage" loading="lazy"></a><figcaption><b class="st">Installing semanage</b><p>dnf downloads from the Rocky Linux 10 BaseOS repository.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/06-semanage-avant.jpg" target="_blank"><img src="../images/ssh/06-semanage-avant.jpg" alt="For SELinux, SSH = 22" loading="lazy"></a><figcaption><b class="st">For SELinux, SSH = 22</b><p><code>ssh_port_t tcp 22</code>: the only SSH port in the policy. If sshd were moved to 4242 now, its <code>bind(4242)</code> would be refused and it would not start.</p></figcaption></figure>
+<h3 class="ph3" id="p5-semanage">3. Adding 4242 to the SELinux list</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo semanage port -a -t ssh_port_t -p tcp 4242
+sudo semanage port -l | grep ssh
+sudo semanage port -l -C</code></pre><ul><li><code>-a</code> add</li><li><code>-t ssh_port_t</code> the label: "SSH port"</li><li><code>-p tcp</code> the protocol</li><li><code>-l -C</code> list only my own changes (<em>customized</em>)</li></ul></div>
+<figure class="step"><a href="../images/ssh/07-semanage-ajout.jpg" target="_blank"><img src="../images/ssh/07-semanage-ajout.jpg" alt="4242, 22 ✅" loading="lazy"></a><figcaption><b class="st">4242, 22 ✅</b><p>The add prints nothing (success). After: <code>ssh_port_t tcp 4242, 22</code>, and <code>-C</code> shows that 4242 is my change (22 comes from Rocky). Permanent: it survives reboots.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/16-console-selinux-reload.jpg" target="_blank"><img src="../images/ssh/16-console-selinux-reload.jpg" alt="Meanwhile, on the VM console" loading="lazy"></a><figcaption><b class="st">Meanwhile, on the VM console</b><p>Kernel messages printed on <code>tty1</code>. <code>850.78</code> is seconds since boot: the VM started at 16:02, +850 s = 16:16, the exact time of <code>semanage</code>. Changing the list <b>reloads the policy in the kernel</b>: <em>Converting 393 SID table entries</em>, then its <em>policy capabilities</em>. Harmless; Enter gives a clean prompt.</p></figcaption></figure>
+<h3 class="ph3" id="p5-read">4. Reading sshd's configuration</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo grep -nE &quot;^#?(Port|PermitRootLogin)|^Include&quot; /etc/ssh/sshd_config
+sudo ls -l /etc/ssh/sshd_config.d/
+sudo grep -r &quot;&quot; /etc/ssh/sshd_config.d/</code></pre><ul><li><code>grep -nE</code> <code>-n</code> line numbers, <code>-E</code> extended pattern; <code>#?</code> = with or without <code>#</code></li><li><code>grep -r &quot;&quot;</code> every line of every file in the folder, with the file name</li></ul></div>
+<figure class="step"><a href="../images/ssh/08-sshd-config-avant.jpg" target="_blank"><img src="../images/ssh/08-sshd-config-avant.jpg" alt="No trap here" loading="lazy"></a><figcaption><b class="st">No trap here</b><p>Line 15 <code>Include …/sshd_config.d/*.conf</code> (read first), line 21 <code>#Port 22</code>, line 40 <code>#PermitRootLogin prohibit-password</code>: both commented, so the defaults apply. The two Red Hat files (mode <code>-rw-------</code>) set the crypto policy and <code>UsePAM yes</code> (passwords go through PAM), but <b>neither sets Port or PermitRootLogin</b>.</p></figcaption></figure>
+<h3 class="ph3" id="p5-edit">5. Editing sshd_config</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
+sudo vi /etc/ssh/sshd_config</code></pre><ul><li><code>cp … .bak</code> a backup copy first</li><li><code>:21</code> in vi, jump to line 21</li><li><code>x</code> delete the character under the cursor (the <code>#</code>)</li><li><code>cc</code> rewrite the whole line</li><li><code>:wq</code> write and quit</li></ul></div>
+<figure class="step"><a href="../images/ssh/09-vi-ligne21.jpg" target="_blank"><img src="../images/ssh/09-vi-ligne21.jpg" alt="The file already knew" loading="lazy"></a><figcaption><b class="st">The file already knew</b><p>Just above <code>#Port 22</code>, the file says: <em>If you want to change the port on a SELinux system, you have to tell SELinux about this change: <code>semanage port -a -t ssh_port_t -p tcp #PORTNUMBER</code></em>. Exactly part 3.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/10-vi-port-encore-commente.jpg" target="_blank"><img src="../images/ssh/10-vi-port-encore-commente.jpg" alt="Oops: the # is still there" loading="lazy"></a><figcaption><b class="st">Oops: the # is still there</b><p>First try: <code>#Port 4242</code>. The number changed, but the line is still a comment.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/11-erreur-diese.jpg" target="_blank"><img src="../images/ssh/11-erreur-diese.jpg" alt="Written ≠ applied" loading="lazy"></a><figcaption><b class="st">Written ≠ applied</b><p><code>grep</code> shows <code>#Port 4242</code>, but <code>sshd -T</code> answers <b>port 22</b> and <b>permitrootlogin without-password</b> (the old name of <code>prohibit-password</code>): a commented line is ignored, so the defaults stay. <code>sshd -T</code> is the real proof.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/12-vi-corrige.jpg" target="_blank"><img src="../images/ssh/12-vi-corrige.jpg" alt="Fixed" loading="lazy"></a><figcaption><b class="st">Fixed</b><p><code>Port 4242</code> and <code>PermitRootLogin no</code>, without <code>#</code>, under the SELinux comment and in the <em># Authentication</em> section.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo grep -n &quot;^Port&quot; /etc/ssh/sshd_config
+sudo grep -n &quot;^PermitRootLogin&quot; /etc/ssh/sshd_config
+sudo sshd -t
+sudo sshd -T | grep -E &quot;^port|^permitrootlogin&quot;</code></pre><ul><li><code>^</code> the line <b>starts</b> with it: a leftover <code>#</code> gives no output</li><li><code>sshd -t</code> syntax test, silent if OK</li><li><code>sshd -T</code> the full configuration sshd will apply</li></ul></div>
+<figure class="step"><a href="../images/ssh/13-verif-sshd-config.jpg" target="_blank"><img src="../images/ssh/13-verif-sshd-config.jpg" alt="port 4242, permitrootlogin no ✅" loading="lazy"></a><figcaption><b class="st">port 4242, permitrootlogin no ✅</b><p><code>21:Port 4242</code>, <code>40:PermitRootLogin no</code>, and <code>sshd -T</code> confirms both (it also checks the syntax). Still nothing applied: the running sshd keeps its old configuration until it restarts.</p></figcaption></figure>
+<h3 class="ph3" id="p5-fw">6. Opening 4242 in the firewall</h3>
+<div class="call tip"><b>💡 Why now?</b> firewalld already allows <code>ssh</code>, which means port 22. Without this, sshd ✅ SELinux ✅ firewall ❌ → <em>Connection timed out</em>. Step 6 removes <code>ssh</code> so that only 4242 stays.</div>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo firewall-cmd --list-all
+sudo firewall-cmd --permanent --add-port=4242/tcp
+sudo firewall-cmd --reload
+sudo firewall-cmd --list-all</code></pre><ul><li><code>firewall-cmd</code> drives firewalld, Rocky's firewall</li><li><code>--permanent</code> written to the configuration, kept after a reboot</li><li><code>--reload</code> apply the permanent configuration now</li></ul></div>
+<figure class="step"><a href="../images/ssh/14-firewall-avant.jpg" target="_blank"><img src="../images/ssh/14-firewall-avant.jpg" alt="Before" loading="lazy"></a><figcaption><b class="st">Before</b><p>Zone <code>public (default, active)</code> on <code>enp0s3</code>; services <code>cockpit dhcpv6-client ssh</code>; <code>ports:</code> empty.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/15-firewall-4242.jpg" target="_blank"><img src="../images/ssh/15-firewall-4242.jpg" alt="ports: 4242/tcp ✅" loading="lazy"></a><figcaption><b class="st">ports: 4242/tcp ✅</b><p>Two <code>success</code>, then <code>ports: 4242/tcp</code>. SELinux ✅, sshd_config ✅, firewall ✅: ready for the restart.</p></figcaption></figure>
+<h3 class="ph3" id="p5-restart">7. Restarting sshd (from the VM window)</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo systemctl restart sshd
+sudo systemctl status sshd
+sudo ss -tlnp | grep sshd</code></pre><ul><li><code>restart</code> stop, re-read the configuration, start again</li></ul></div>
+<figure class="step"><a href="../images/ssh/17-restart-sshd-4242.jpg" target="_blank"><img src="../images/ssh/17-restart-sshd-4242.jpg" alt="Listening on 4242 🎉" loading="lazy"></a><figcaption><b class="st">Listening on 4242 🎉</b><p><code>active (running) since 16:39:11</code>, a <b>new</b> PID 3223 (was 1202): a fresh sshd that re-read <code>sshd_config</code>. <code>Server listening on 0.0.0.0 port 4242</code> and <code>:: port 4242</code>: SELinux let the <code>bind(4242)</code> through. <code>ss</code>: <code>LISTEN</code> on <code>:4242</code>, nothing on 22.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/18-vscode-coupe.jpg" target="_blank"><img src="../images/ssh/18-vscode-coupe.jpg" alt="And VS Code drops" loading="lazy"></a><figcaption><b class="st">And VS Code drops</b><p><em>Disconnected from SSH</em>; the Remote-SSH log: <code>kex_exchange_identification: Connection reset by peer</code>, <code>Connection reset by 127.0.0.1 port 4242</code>. VirtualBox accepts on the PC, forwards to the VM's port 22, where nobody listens any more.</p></figcaption></figure>
+<h3 class="ph3" id="p5-vbox">8. The VirtualBox rule</h3>
+<figure class="step"><a href="../images/ssh/19-virtualbox-regle-4242.jpg" target="_blank"><img src="../images/ssh/19-virtualbox-regle-4242.jpg" alt="Guest port 22 → 4242" loading="lazy"></a><figcaption><b class="st">Guest port 22 → 4242</b><p><em>Devices → Network → Network Settings… → Advanced → Port Forwarding</em>, changeable while the VM runs. Rule <code>SSH</code>, TCP, host 4242 → guest <b>4242</b>. An empty Host IP listens on every interface of the PC; <code>127.0.0.1</code> would keep it local.</p></figcaption></figure>
+<h3 class="ph3" id="p5-test">9. The test</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>ssh haait-ba@localhost -p 4242
+exit
+ssh root@localhost -p 4242</code></pre><ul><li><code>localhost -p 4242</code> my own PC, port 4242: VirtualBox forwards to the VM</li></ul></div>
+<figure class="step"><a href="../images/ssh/20-test-user-ok-root-refuse.jpg" target="_blank"><img src="../images/ssh/20-test-user-ok-root-refuse.jpg" alt="haait-ba ✅, root ❌" loading="lazy"></a><figcaption><b class="st">haait-ba ✅, root ❌</b><p>From my PC's terminal: haait-ba logs in (<em>Last login</em>, then <em>logout</em>). root gets <b>Permission denied</b> with its <b>correct</b> password. sshd does not say "root is forbidden": an attacker cannot tell a wrong password from a ban.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo journalctl -u sshd -n 15</code></pre><ul><li><code>journalctl -u sshd</code> the journal of the sshd service</li><li><code>-n 15</code> the last 15 lines</li></ul></div>
+<figure class="step"><a href="../images/ssh/21-journal-sshd.jpg" target="_blank"><img src="../images/ssh/21-journal-sshd.jpg" alt="The whole story" loading="lazy"></a><figcaption><b class="st">The whole story</b><p>16:39:11: <code>sshd[1202]: Received signal 15</code> (SIGTERM from systemd), stopped, then <code>sshd[3223]</code> listening on 4242. 16:44: <code>Accepted password for haait-ba from 10.0.2.2</code> twice (terminal, VS Code) and <code>pam_unix … session opened</code>. 16:45: <code>Failed password for root</code>: with <code>PermitRootLogin no</code>, sshd hands PAM a fake password for root, so it always fails.</p></figcaption></figure>
+<div class="call tip"><b>✅ Step 5 in one table:</b> port 4242 only → <code>ss</code>: LISTEN :4242 · root refused → <code>permitrootlogin no</code> + <em>Failed password for root</em> · SELinux at boot → <em>Mode from config file: enforcing</em> · SELinux adapted → <code>semanage port -l -C</code>: 4242 · sshd at boot → <code>enabled</code>.</div></div><div data-l="fr"><div class="call tip"><b>⚠️ Garde la fenêtre VirtualBox prête.</b> Les parties 1 à 6 se font depuis VS Code (connecté en SSH) : elles modifient des fichiers, pas le sshd qui tourne. À la partie 7, le redémarrage fait passer sshd sur 4242 et VS Code perd sa connexion : cette partie se fait dans la fenêtre de la VM. Pourquoi : voir la page <a href="../tips.html">Astuces</a>.</div>
+<h3 class="ph3" id="p5-state-fr">1. Où en est sshd</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo systemctl status sshd
+systemctl is-enabled sshd
+sudo ss -tlnp
+ps -ef --forest | grep -B1 -A3 &quot;sshd&quot;</code></pre><ul><li><code>systemctl status</code> le daemon tourne-t-il, depuis quand, avec quel PID, plus ses dernières lignes de log (<code>q</code> pour sortir)</li><li><code>is-enabled</code> démarre-t-il au boot ? (<code>enabled</code>)</li><li><code>ss -tlnp</code> les sockets : <code>-t</code> TCP, <code>-l</code> en écoute, <code>-n</code> numéros, <code>-p</code> programme</li><li><code>grep -B1 -A3</code> garde les lignes trouvées plus 1 ligne <em>avant</em> (<em>before</em>) et 3 <em>après</em> (<em>after</em>)</li></ul></div>
+<figure class="step"><a href="../images/ssh/01-sshd-status.jpg" target="_blank"><img src="../images/ssh/01-sshd-status.jpg" alt="Il tourne… sur 22" loading="lazy"></a><figcaption><b class="st">Il tourne… sur 22</b><p><code>enabled</code> et <code>active (running)</code> ; PID principal <b>1202</b>, <code>sshd -D [listener]</code> : le parent qui attend dans <code>accept()</code>, <code>-D</code> comme dans la fiche systemd. Le log dit tout : <b>Server listening on 0.0.0.0 port 22</b>. <code>Accepted password for haait-ba from 10.0.2.2 port 50620</code>, c'est ma connexion VS Code : 10.0.2.2 est VirtualBox, 50620 le port de départ au hasard.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/02-is-enabled-ss.jpg" target="_blank"><img src="../images/ssh/02-is-enabled-ss.jpg" alt="Le bind(), en vrai" loading="lazy"></a><figcaption><b class="st">Le bind(), en vrai</b><p>Deux sockets <code>sshd</code> en <code>LISTEN</code> sur <code>:22</code> (IPv4 et IPv6) ; <code>fd=7</code> et <code>fd=8</code> sont leurs descripteurs de fichier. Les lignes <code>code-…</code> et <code>MainThread</code> sur <code>127.0.0.1</code> sont le serveur que VS Code a installé dans la VM, joignable seulement de l'intérieur.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/03-ps-forest-sshd.jpg" target="_blank"><img src="../images/ssh/03-ps-forest-sshd.jpg" alt="Le fork, en vrai" loading="lazy"></a><figcaption><b class="st">Le fork, en vrai</b><p><code>1202 sshd [listener]</code> (root, PPID 1) → <code>1359 sshd-session [priv]</code> (root, l'enfant pour ma connexion) → <code>1365 sshd-session: haait-ba@notty</code> (passe à mon compte) → <code>-bash</code> → le serveur VS Code. Les OpenSSH récents appellent l'enfant <code>sshd-session</code> ; <em>notty</em> : pas de terminal, VS Code lance des commandes. TTY <code>?</code> partout : aucun terminal attaché.</p></figcaption></figure>
+<h3 class="ph3" id="p5-selinux-fr">2. SELinux</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>getenforce
+sestatus
+sudo semanage port -l | grep ssh</code></pre><ul><li><code>getenforce</code> le mode actuel en un mot</li><li><code>sestatus</code> le détail : mode actuel, mode au démarrage, politique</li><li><code>semanage port -l</code> <em>liste</em> les étiquettes de tous les ports ; <code>grep ssh</code> garde la ligne SSH</li></ul></div>
+<figure class="step"><a href="../images/ssh/04-getenforce-sestatus.jpg" target="_blank"><img src="../images/ssh/04-getenforce-sestatus.jpg" alt="Enforcing, maintenant et au démarrage" loading="lazy"></a><figcaption><b class="st">Enforcing, maintenant et au démarrage</b><p><code>Current mode: enforcing</code> (maintenant) et <code>Mode from config file: enforcing</code> (au démarrage, lu dans <code>/etc/selinux/config</code>) : exactement ce que demande le sujet. <code>Loaded policy name: targeted</code> : les services sont enfermés. Puis <code>semanage: command not found</code> : pas dans une installation minimale.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo dnf install -y policycoreutils-python-utils
+sudo semanage port -l | grep ssh</code></pre><ul><li><code>dnf install</code> installe un paquet ; <code>-y</code> répond oui</li><li><code>policycoreutils-python-utils</code> le paquet qui fournit <code>semanage</code></li></ul></div>
+<figure class="step"><a href="../images/ssh/05-install-semanage.jpg" target="_blank"><img src="../images/ssh/05-install-semanage.jpg" alt="Installer semanage" loading="lazy"></a><figcaption><b class="st">Installer semanage</b><p>dnf télécharge depuis le dépôt Rocky Linux 10 BaseOS.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/06-semanage-avant.jpg" target="_blank"><img src="../images/ssh/06-semanage-avant.jpg" alt="Pour SELinux, SSH = 22" loading="lazy"></a><figcaption><b class="st">Pour SELinux, SSH = 22</b><p><code>ssh_port_t tcp 22</code> : le seul port SSH de la politique. Si sshd passait sur 4242 maintenant, son <code>bind(4242)</code> serait refusé et il ne démarrerait pas.</p></figcaption></figure>
+<h3 class="ph3" id="p5-semanage-fr">3. Ajouter 4242 à la liste SELinux</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo semanage port -a -t ssh_port_t -p tcp 4242
+sudo semanage port -l | grep ssh
+sudo semanage port -l -C</code></pre><ul><li><code>-a</code> ajouter</li><li><code>-t ssh_port_t</code> l'étiquette : « port SSH »</li><li><code>-p tcp</code> le protocole</li><li><code>-l -C</code> liste seulement mes changements (<em>customized</em>)</li></ul></div>
+<figure class="step"><a href="../images/ssh/07-semanage-ajout.jpg" target="_blank"><img src="../images/ssh/07-semanage-ajout.jpg" alt="4242, 22 ✅" loading="lazy"></a><figcaption><b class="st">4242, 22 ✅</b><p>L'ajout n'affiche rien (succès). Après : <code>ssh_port_t tcp 4242, 22</code>, et <code>-C</code> montre que 4242 est mon changement (22 vient de Rocky). Permanent : il reste après un redémarrage.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/16-console-selinux-reload.jpg" target="_blank"><img src="../images/ssh/16-console-selinux-reload.jpg" alt="Pendant ce temps, sur la console de la VM" loading="lazy"></a><figcaption><b class="st">Pendant ce temps, sur la console de la VM</b><p>Des messages du noyau affichés sur <code>tty1</code>. <code>850.78</code> = secondes depuis le démarrage : la VM a démarré à 16:02, +850 s = 16:16, l'heure exacte du <code>semanage</code>. Modifier la liste <b>recharge la politique dans le noyau</b> : <em>Converting 393 SID table entries</em>, puis ses <em>policy capabilities</em>. Sans danger ; Entrée redonne une invite propre.</p></figcaption></figure>
+<h3 class="ph3" id="p5-read-fr">4. Lire la configuration de sshd</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo grep -nE &quot;^#?(Port|PermitRootLogin)|^Include&quot; /etc/ssh/sshd_config
+sudo ls -l /etc/ssh/sshd_config.d/
+sudo grep -r &quot;&quot; /etc/ssh/sshd_config.d/</code></pre><ul><li><code>grep -nE</code> <code>-n</code> numéros de ligne, <code>-E</code> motif étendu ; <code>#?</code> = avec ou sans <code>#</code></li><li><code>grep -r &quot;&quot;</code> toutes les lignes de tous les fichiers du dossier, avec le nom du fichier</li></ul></div>
+<figure class="step"><a href="../images/ssh/08-sshd-config-avant.jpg" target="_blank"><img src="../images/ssh/08-sshd-config-avant.jpg" alt="Pas de piège ici" loading="lazy"></a><figcaption><b class="st">Pas de piège ici</b><p>Ligne 15 <code>Include …/sshd_config.d/*.conf</code> (lu en premier), ligne 21 <code>#Port 22</code>, ligne 40 <code>#PermitRootLogin prohibit-password</code> : toutes deux commentées, donc les valeurs par défaut s'appliquent. Les deux fichiers Red Hat (en <code>-rw-------</code>) règlent la politique de chiffrement et <code>UsePAM yes</code> (les mots de passe passent par PAM), mais <b>aucun ne règle Port ni PermitRootLogin</b>.</p></figcaption></figure>
+<h3 class="ph3" id="p5-edit-fr">5. Modifier sshd_config</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
+sudo vi /etc/ssh/sshd_config</code></pre><ul><li><code>cp … .bak</code> une copie de sécurité d'abord</li><li><code>:21</code> dans vi, aller à la ligne 21</li><li><code>x</code> supprimer le caractère sous le curseur (le <code>#</code>)</li><li><code>cc</code> réécrire toute la ligne</li><li><code>:wq</code> enregistrer et quitter</li></ul></div>
+<figure class="step"><a href="../images/ssh/09-vi-ligne21.jpg" target="_blank"><img src="../images/ssh/09-vi-ligne21.jpg" alt="Le fichier le savait déjà" loading="lazy"></a><figcaption><b class="st">Le fichier le savait déjà</b><p>Juste au-dessus de <code>#Port 22</code>, le fichier dit : <em>If you want to change the port on a SELinux system, you have to tell SELinux about this change : <code>semanage port -a -t ssh_port_t -p tcp #PORTNUMBER</code></em>. Exactement la partie 3.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/10-vi-port-encore-commente.jpg" target="_blank"><img src="../images/ssh/10-vi-port-encore-commente.jpg" alt="Oups : le # est resté" loading="lazy"></a><figcaption><b class="st">Oups : le # est resté</b><p>Premier essai : <code>#Port 4242</code>. Le numéro a changé, mais la ligne est toujours un commentaire.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/11-erreur-diese.jpg" target="_blank"><img src="../images/ssh/11-erreur-diese.jpg" alt="Écrit ≠ appliqué" loading="lazy"></a><figcaption><b class="st">Écrit ≠ appliqué</b><p><code>grep</code> montre <code>#Port 4242</code>, mais <code>sshd -T</code> répond <b>port 22</b> et <b>permitrootlogin without-password</b> (l'ancien nom de <code>prohibit-password</code>) : une ligne commentée est ignorée, donc les valeurs par défaut restent. <code>sshd -T</code> est la vraie preuve.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/12-vi-corrige.jpg" target="_blank"><img src="../images/ssh/12-vi-corrige.jpg" alt="Corrigé" loading="lazy"></a><figcaption><b class="st">Corrigé</b><p><code>Port 4242</code> et <code>PermitRootLogin no</code>, sans <code>#</code>, sous le commentaire SELinux et dans la section <em># Authentication</em>.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo grep -n &quot;^Port&quot; /etc/ssh/sshd_config
+sudo grep -n &quot;^PermitRootLogin&quot; /etc/ssh/sshd_config
+sudo sshd -t
+sudo sshd -T | grep -E &quot;^port|^permitrootlogin&quot;</code></pre><ul><li><code>^</code> la ligne <b>commence</b> par ça : un <code>#</code> oublié ne donne aucun résultat</li><li><code>sshd -t</code> test de syntaxe, silencieux si OK</li><li><code>sshd -T</code> la configuration complète que sshd appliquera</li></ul></div>
+<figure class="step"><a href="../images/ssh/13-verif-sshd-config.jpg" target="_blank"><img src="../images/ssh/13-verif-sshd-config.jpg" alt="port 4242, permitrootlogin no ✅" loading="lazy"></a><figcaption><b class="st">port 4242, permitrootlogin no ✅</b><p><code>21:Port 4242</code>, <code>40:PermitRootLogin no</code>, et <code>sshd -T</code> confirme les deux (il vérifie aussi la syntaxe). Toujours rien d'appliqué : le sshd qui tourne garde son ancienne config jusqu'au redémarrage.</p></figcaption></figure>
+<h3 class="ph3" id="p5-fw-fr">6. Ouvrir 4242 dans le pare-feu</h3>
+<div class="call tip"><b>💡 Pourquoi maintenant ?</b> firewalld autorise déjà <code>ssh</code>, c'est-à-dire le port 22. Sans ça, sshd ✅ SELinux ✅ pare-feu ❌ → <em>Connection timed out</em>. L'étape 6 retire <code>ssh</code> pour que seul 4242 reste.</div>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo firewall-cmd --list-all
+sudo firewall-cmd --permanent --add-port=4242/tcp
+sudo firewall-cmd --reload
+sudo firewall-cmd --list-all</code></pre><ul><li><code>firewall-cmd</code> pilote firewalld, le pare-feu de Rocky</li><li><code>--permanent</code> écrit dans la configuration, gardé après un redémarrage</li><li><code>--reload</code> appliquer la configuration permanente maintenant</li></ul></div>
+<figure class="step"><a href="../images/ssh/14-firewall-avant.jpg" target="_blank"><img src="../images/ssh/14-firewall-avant.jpg" alt="Avant" loading="lazy"></a><figcaption><b class="st">Avant</b><p>Zone <code>public (default, active)</code> sur <code>enp0s3</code> ; services <code>cockpit dhcpv6-client ssh</code> ; <code>ports:</code> vide.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/15-firewall-4242.jpg" target="_blank"><img src="../images/ssh/15-firewall-4242.jpg" alt="ports: 4242/tcp ✅" loading="lazy"></a><figcaption><b class="st">ports: 4242/tcp ✅</b><p>Deux <code>success</code>, puis <code>ports: 4242/tcp</code>. SELinux ✅, sshd_config ✅, pare-feu ✅ : prêt pour le redémarrage.</p></figcaption></figure>
+<h3 class="ph3" id="p5-restart-fr">7. Redémarrer sshd (depuis la fenêtre de la VM)</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo systemctl restart sshd
+sudo systemctl status sshd
+sudo ss -tlnp | grep sshd</code></pre><ul><li><code>restart</code> arrêter, relire la configuration, redémarrer</li></ul></div>
+<figure class="step"><a href="../images/ssh/17-restart-sshd-4242.jpg" target="_blank"><img src="../images/ssh/17-restart-sshd-4242.jpg" alt="À l&#x27;écoute sur 4242 🎉" loading="lazy"></a><figcaption><b class="st">À l'écoute sur 4242 🎉</b><p><code>active (running) since 16:39:11</code>, un <b>nouveau</b> PID 3223 (avant 1202) : un sshd neuf qui a relu <code>sshd_config</code>. <code>Server listening on 0.0.0.0 port 4242</code> et <code>:: port 4242</code> : SELinux a laissé passer le <code>bind(4242)</code>. <code>ss</code> : <code>LISTEN</code> sur <code>:4242</code>, plus rien sur 22.</p></figcaption></figure>
+<figure class="step"><a href="../images/ssh/18-vscode-coupe.jpg" target="_blank"><img src="../images/ssh/18-vscode-coupe.jpg" alt="Et VS Code décroche" loading="lazy"></a><figcaption><b class="st">Et VS Code décroche</b><p><em>Disconnected from SSH</em> ; le log Remote-SSH : <code>kex_exchange_identification: Connection reset by peer</code>, <code>Connection reset by 127.0.0.1 port 4242</code>. VirtualBox accepte sur le PC, transmet au port 22 de la VM, où plus personne n'écoute.</p></figcaption></figure>
+<h3 class="ph3" id="p5-vbox-fr">8. La règle VirtualBox</h3>
+<figure class="step"><a href="../images/ssh/19-virtualbox-regle-4242.jpg" target="_blank"><img src="../images/ssh/19-virtualbox-regle-4242.jpg" alt="Port invité 22 → 4242" loading="lazy"></a><figcaption><b class="st">Port invité 22 → 4242</b><p><em>Devices → Network → Network Settings… → Advanced → Port Forwarding</em>, modifiable VM allumée. Règle <code>SSH</code>, TCP, hôte 4242 → invité <b>4242</b>. Une IP hôte vide écoute sur toutes les cartes du PC ; <code>127.0.0.1</code> la garderait locale.</p></figcaption></figure>
+<h3 class="ph3" id="p5-test-fr">9. Le test</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>ssh haait-ba@localhost -p 4242
+exit
+ssh root@localhost -p 4242</code></pre><ul><li><code>localhost -p 4242</code> mon propre PC, port 4242 : VirtualBox fait suivre vers la VM</li></ul></div>
+<figure class="step"><a href="../images/ssh/20-test-user-ok-root-refuse.jpg" target="_blank"><img src="../images/ssh/20-test-user-ok-root-refuse.jpg" alt="haait-ba ✅, root ❌" loading="lazy"></a><figcaption><b class="st">haait-ba ✅, root ❌</b><p>Depuis le terminal de mon PC : haait-ba entre (<em>Last login</em>, puis <em>logout</em>). root reçoit <b>Permission denied</b> avec son <b>bon</b> mot de passe. sshd ne dit pas « root est interdit » : un attaquant ne peut pas distinguer un mauvais mot de passe d'une interdiction.</p></figcaption></figure>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo journalctl -u sshd -n 15</code></pre><ul><li><code>journalctl -u sshd</code> le journal du service sshd</li><li><code>-n 15</code> les 15 dernières lignes</li></ul></div>
+<figure class="step"><a href="../images/ssh/21-journal-sshd.jpg" target="_blank"><img src="../images/ssh/21-journal-sshd.jpg" alt="Toute l&#x27;histoire" loading="lazy"></a><figcaption><b class="st">Toute l'histoire</b><p>16:39:11 : <code>sshd[1202]: Received signal 15</code> (SIGTERM envoyé par systemd), arrêt, puis <code>sshd[3223]</code> à l'écoute sur 4242. 16:44 : <code>Accepted password for haait-ba from 10.0.2.2</code> deux fois (terminal, VS Code) et <code>pam_unix … session opened</code>. 16:45 : <code>Failed password for root</code> : avec <code>PermitRootLogin no</code>, sshd donne à PAM un faux mot de passe pour root, donc l'échec est garanti.</p></figcaption></figure>
+<div class="call tip"><b>✅ L'étape 5 en un tableau :</b> port 4242 seulement → <code>ss</code> : LISTEN :4242 · root refusé → <code>permitrootlogin no</code> + <em>Failed password for root</em> · SELinux au démarrage → <em>Mode from config file: enforcing</em> · SELinux adapté → <code>semanage port -l -C</code> : 4242 · sshd au boot → <code>enabled</code>.</div></div></section><div class="pn"><a href="04-passwords.html"><small>← Previous</small>Password policy</a><a class="r" href="06-firewall.html"><small>Next →</small>Firewall</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
