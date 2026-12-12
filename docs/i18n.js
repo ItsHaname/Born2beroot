@@ -185,3 +185,22 @@
     apply(lang);
   });
 })();
+
+// Welcome message, shown once per visitor (first page they open).
+(function () {
+  try { if (localStorage.getItem("welcomed")) return; } catch (e) { return; }
+  var box = document.createElement("div");
+  box.className = "welcome";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-label", "Bienvenue / Welcome");
+  box.innerHTML =
+    '<span class="wave" aria-hidden="true">👋</span>' +
+    '<div><p data-l="fr"><b>Hey toi !</b> Moi c\'est <b>Hanane</b>, étudiante à la FSSM et à 1337. Tu viens d\'atterrir dans mon guide Born2beroot : tout ce que j\'ai cassé, réparé et compris, étape par étape. Prends un café ☕ et <b>study harder</b> 🚀</p>' +
+    '<p data-l="en"><b>Hey you!</b> I\'m <b>Hanane</b>, a student at FSSM and 1337. You just landed in my Born2beroot guide: everything I broke, fixed and understood, step by step. Grab a coffee ☕ and <b>study harder</b> 🚀</p>' +
+    '<button type="button"><span data-l="fr">C\'est parti !</span><span data-l="en">Let\'s go!</span></button></div>';
+  box.querySelector("button").addEventListener("click", function () {
+    try { localStorage.setItem("welcomed", "1"); } catch (e) {}
+    box.remove();
+  });
+  document.body.appendChild(box);
+})();

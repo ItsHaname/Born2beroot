@@ -94,3 +94,14 @@ html[lang="fr"] [data-l="en"],html:not([lang="fr"]) [data-l="fr"]{display:none}
 .cmdbox pre{margin:6px 0 8px;font-size:15px;white-space:pre-wrap}.cmdbox pre code{background:none;color:#a7f3d0;padding:0}
 .cmdbox ul{margin:0;padding-left:18px;font-size:15px;line-height:1.55}.cmdbox li code{background:#1e293b;color:#fde68a}
 .cmdbox+.step{border-top-left-radius:0;border-top-right-radius:0;border-top:0}
+
+.welcome{position:fixed;right:24px;bottom:24px;z-index:20;max-width:380px;display:flex;gap:14px;align-items:flex-start;background:var(--card);color:var(--text);border:1px solid var(--line);border-left:4px solid var(--brand);border-radius:16px;padding:18px 20px;box-shadow:0 12px 32px rgba(15,23,42,.18);animation:welcome-in .4s ease-out}
+.welcome .wave{font-size:28px;line-height:1}
+.welcome p{margin:0 0 12px;font-size:15px;line-height:1.55}
+.welcome b{color:var(--ink)}
+.welcome button{font:600 14px/1 inherit;font-family:inherit;color:#fff;background:var(--ink);border:0;border-radius:8px;padding:9px 14px;cursor:pointer}
+.welcome button:hover{background:var(--brand)}
+.welcome button:focus-visible{outline:3px solid var(--brand);outline-offset:3px}
+@keyframes welcome-in{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@media(max-width:600px){.welcome{left:12px;right:12px;bottom:12px;max-width:none}}
+@media(prefers-reduced-motion:reduce){.welcome{animation:none}}
