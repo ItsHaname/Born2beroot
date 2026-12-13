@@ -6,7 +6,7 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg></div><div><div class="lbl">Step 1</div><h1>VM &amp; installation</h1></div></div>
 <p class="lead">Rocky Linux in VirtualBox, LUKS encryption and LVM partitions.</p>
-<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#virtualization">Virtualization</a><a href="#resources-given-to-the-vm">Resources given to the VM</a><a href="#linux-red-hat-and-rocky">Linux, Red Hat and Rocky</a><a href="#how-the-machine-boots">How the machine boots</a><a href="#partitions-one-by-one">Partitions, one by one</a><a href="#luks-encryption">LUKS encryption</a><a href="#lvm">LVM</a><a href="#file-systems">File systems</a><a href="#installer-choices">Installer choices</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="virtualization">Virtualization</h3>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#virtualization">Virtualization</a><a href="#resources-given-to-the-vm">Resources given to the VM</a><a href="#linux-red-hat-and-rocky">Linux, Red Hat and Rocky</a><a href="#how-the-machine-boots">How the machine boots</a><a href="#partitions-one-by-one">Partitions, one by one</a><a href="#luks-encryption">LUKS encryption</a><a href="#lvm">LVM</a><a href="#file-systems">File systems</a><a href="#installer-choices">Installer choices</a><a href="#in-depth-hypervisors-and-vms">In depth: hypervisors and VMs</a><a href="#in-depth-where-rocky-comes-from">In depth: where Rocky comes from</a><a href="#in-depth-disks-partitions-and-names">In depth: disks, partitions and names</a><a href="#in-depth-lvm-step-by-step">In depth: LVM step by step</a><a href="#in-depth-luks">In depth: LUKS</a><a href="#in-depth-swap-and-paging">In depth: swap and paging</a><a href="#in-depth-the-file-system">In depth: the file system</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="virtualization">Virtualization</h3>
 <p>A virtual machine is a computer running <strong>inside</strong> another computer.</p>
 <ul>
 <li>The <strong>host</strong> is my Linux PC. It owns the real hardware: CPU, RAM, disk, network card.</li>
@@ -181,8 +181,233 @@
 <li><strong>KDump disabled</strong>: it reserves RAM for a second kernel that saves memory after a crash. Useful in production, not needed here.</li>
 <li><strong>Hostname</strong>: login + 42.</li>
 <li><strong>root password and a regular user</strong>: root has no limits; daily work is done as a normal user who uses <code>sudo</code> when needed.</li>
-</ul></article></div>
-<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#virtualization-fr">Virtualisation</a><a href="#resources-given-to-the-vm-fr">Ressources données à la VM</a><a href="#linux-red-hat-and-rocky-fr">Linux, Red Hat et Rocky</a><a href="#how-the-machine-boots-fr">Comment la machine démarre</a><a href="#partitions-one-by-one-fr">Les partitions, une par une</a><a href="#luks-encryption-fr">Chiffrement LUKS</a><a href="#lvm-fr">LVM</a><a href="#file-systems-fr">Systèmes de fichiers</a><a href="#installer-choices-fr">Choix dans l'installateur</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="virtualization-fr">Virtualisation</h3>
+</ul>
+<h3 id="in-depth-hypervisors-and-vms">In depth: hypervisors and VMs</h3>
+<p>A hypervisor <strong>shares</strong> the real CPU, RAM and disk between virtual machines.</p>
+<ul>
+<li><strong>Type 1</strong> (<em>bare metal</em>): installed directly on the hardware, with no OS underneath. Examples: VMware ESXi, Proxmox, Hyper-V. This is what datacenters use.</li>
+<li><strong>Type 2</strong> (<em>hosted</em>): a program running inside an existing OS. That is <strong>VirtualBox</strong>.</li>
+</ul>
+<p>Why a VM: <strong>isolation</strong> (I can break things without risk to the PC), <strong>snapshots</strong> (a photo of the VM to go back in time), <strong>portability</strong> (the VM is a file that can be copied).</p>
+<h3 id="in-depth-where-rocky-comes-from">In depth: where Rocky comes from</h3>
+<p>On Linux, the <strong>source code</strong> is public: anyone can read and compile it.</p>
+<pre><code>Red Hat         →  writes RHEL, sells it to companies with support,
+                   and publishes the source code
+CentOS          →  volunteers recompile that code without the Red Hat logo
+(2004 → 2020)      = free RHEL, no support (bought by Red Hat in 2014)
+2020            →  Red Hat ends CentOS and replaces it with CentOS Stream
+Rocky Linux     →  a CentOS co-founder, Gregory Kurtzer, recreates a free
+(2021)             copy of RHEL (named after Rocky McGaugh)
+</code></pre>
+<p>Today the order is:</p>
+<pre><code>Fedora  →  CentOS Stream  →  RHEL (paid)  →  Rocky (free copy)
+new         patches           stable         same code,
+ideas       tested            release        recompiled
+</code></pre>
+<p><strong>"Bug-for-bug compatible"</strong>: Rocky compiles the same source code as RHEL, with the same versions. A program that works on RHEL works exactly the same on Rocky; even a RHEL bug sits at the same place in Rocky.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Debian</th>
+<th>Rocky Linux</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Origin</td>
+<td>community project (1993)</td>
+<td>free copy of RHEL</td>
+</tr>
+<tr>
+<td>Packages</td>
+<td><code>.deb</code>, <code>dpkg</code></td>
+<td><code>.rpm</code>, <code>rpm</code></td>
+</tr>
+<tr>
+<td>Package manager</td>
+<td><code>apt</code></td>
+<td><code>dnf</code> (formerly <code>yum</code>)</td>
+</tr>
+<tr>
+<td>Mandatory access control</td>
+<td>AppArmor</td>
+<td>SELinux</td>
+</tr>
+<tr>
+<td>Simple firewall</td>
+<td>UFW</td>
+<td>firewalld</td>
+</tr>
+<tr>
+<td>Kernel</td>
+<td>Linux, built by Debian</td>
+<td>Linux, built by Red Hat (<code>6.12.0-…el10</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Why I chose Rocky</strong>: I already knew Debian, but not the Red Hat family. Rocky teaches me the tools companies use: <code>dnf</code>, SELinux and firewalld. It is harder, and I learn more.</p>
+<h3 id="in-depth-disks-partitions-and-names">In depth: disks, partitions and names</h3>
+<p><strong>A disk</strong> is a long row of numbered 512-byte cells. My 20 GB disk has <strong>41,943,040</strong> of them.</p>
+<p><strong>A partition</strong> is a range of cells reserved for one use. At the start of the disk, a <strong>partition table</strong> (GPT) records where each one starts and ends.</p>
+<pre><code>s   d   a   1
+│   │   │   └─ partition number
+│   │   └───── disk letter: a = 1st, b = 2nd…
+│   └───────── d = disk
+└───────────── s = SCSI/SATA
+</code></pre>
+<p><code>sda</code> = the whole disk; <code>sda1</code>, <code>sda2</code>, <code>sda3</code> = its partitions; <code>sr0</code> = the virtual CD drive.</p>
+<p><strong>Why partition:</strong></p>
+<ol>
+<li><strong>A problem stays contained</strong>: if <code>/var/log</code> fills up, only <code>/var/log</code> is full and the system keeps running.</li>
+<li><strong>Different rules</strong>: <code>/tmp</code> can be mounted <code>noexec</code> (no program can be started from it).</li>
+<li><strong>Booting</strong>: <code>/boot</code> must stay readable before the LUKS passphrase.</li>
+</ol>
+<p><strong>My disk has only 3 real partitions:</strong></p>
+<pre><code>sda (20 GB)
+| sda1 (1 MB) | sda2 (1 GB) |          sda3 (~19 GB)          |
+  BIOS boot     /boot          LUKS (encrypted) → LVM → / /home /var…
+</code></pre>
+<ul>
+<li><code>sda1</code>: a tiny area for <strong>GRUB</strong> (BIOS boot with a GPT table). No mount point.</li>
+<li><code>sda2</code>: <code>/boot</code>, the kernel and initramfs. <strong>Not encrypted</strong>: GRUB must read it before the passphrase.</li>
+<li><code>sda3</code>: everything else, encrypted by LUKS, then cut up by LVM.</li>
+</ul>
+<h3 id="in-depth-lvm-step-by-step">In depth: LVM step by step</h3>
+<p><strong>The problem with classic partitions.</strong> A partition is a range of <strong>adjacent</strong> cells. To grow <code>/home</code>, free cells must sit <strong>right after</strong> it. If <code>/var</code> is behind it, it is stuck: growing would overwrite its data.</p>
+<p><strong>LVM's idea: numbered pieces.</strong> LVM cuts a partition into <strong>4 MB</strong> pieces (<em>Physical Extents</em>, PE), numbered 0, 1, 2… Numbering is plain arithmetic: piece N starts at N × 4 MB.</p>
+<p><img alt="LVM in 3 steps (diagram in French)" src="../images/install/schemas/lvm-3-etapes.png" /></p>
+<ul>
+<li><strong>PV</strong> (<em>Physical Volume</em>): a partition prepared for LVM (<code>pvcreate</code>) and cut into pieces. One PV = one partition.</li>
+<li><strong>VG</strong> (<em>Volume Group</em>): gathers the pieces of all its PVs (<code>vgcreate</code>, <code>vgextend</code>). It knows which pieces are free and hands them out. It is not used directly.</li>
+<li><strong>LV</strong> (<em>Logical Volume</em>): a volume made of a <strong>list of pieces</strong> taken from the VG (<code>lvcreate</code>). This is what gets formatted and mounted, like a partition.</li>
+</ul>
+<p><strong>LVM's table.</strong> At the start of each PV, LVM keeps a small table (the metadata):</p>
+<pre><code>home : A0, A1, A2, A3, B0, B1
+var  : A4, A5, A6
+</code></pre>
+<p>When Linux writes at 18 MB in <code>home</code>: 18 ÷ 4 = 4, remainder 2 → item 4 of <code>home</code>'s list is <strong>B0</strong> → LVM writes in partition B, at 2 MB. Linux never sees this translation.</p>
+<p><strong>Growing</strong> an LV means adding numbers to its list (<code>lvextend -r</code>). Nothing moves; the machine stays on.</p>
+<p><img alt="Why LVM: growing /home (diagram in French)" src="../images/install/schemas/lvm.png" /></p>
+<p><strong>On my VM:</strong></p>
+<pre><code>sda3 → LUKS decrypts → PV → VG LVMGroup → 7 LVs
+LV root → /        LV home → /home    LV var → /var       LV srv → /srv
+LV tmp  → /tmp     LV var-log → /var/log                  LV swap
+</code></pre>
+<p>These 7 volumes exist only in LVM's table, inside <code>sda3</code>. They are all encrypted, because they all live in <code>sda3</code>.</p>
+<p><strong><code>var-log</code> or <code>/var/log</code>?</strong> <code>var-log</code> is the volume's <strong>name</strong> (a name cannot contain <code>/</code>). <code>/var/log</code> is the <strong>place</strong> it is attached to. On the disk, <code>var</code> and <code>var-log</code> are two volumes <strong>side by side</strong>; only their folders are nested. At boot: <code>/</code> is mounted, then <code>/var</code>, then <code>/var/log</code> on top. In <code>lsblk</code> the name reads <code>LVMGroup-var--log</code>: the <code>-</code> inside the name is doubled so it is not mistaken for the separator.</p>
+<p>See: <code>lsblk</code>, <code>sudo pvs</code>, <code>sudo vgs</code>, <code>sudo lvs</code> (<code>pvdisplay</code>, <code>vgdisplay</code>: <code>PE Size 4.00 MiB</code>, <code>Total PE</code>, <code>Free PE</code>).</p>
+<h3 id="in-depth-luks">In depth: LUKS</h3>
+<p><strong>LUKS</strong> (<em>Linux Unified Key Setup</em>) is the standard partition encryption format on Linux (LUKS2 on Rocky 10).</p>
+<pre><code>LUKS        →  the FORMAT: how the encrypted partition is laid out
+cryptsetup  →  the TOOL: the command to create, open, close
+dm-crypt    →  the KERNEL part that encrypts and decrypts
+</code></pre>
+<p><strong>Inside <code>sda3</code>:</strong></p>
+<pre><code>| LUKS HEADER (~16 MB)  |           ENCRYPTED DATA (~19 GB)           |
+</code></pre>
+<p>The header holds the algorithm (<code>aes-xts-plain64</code>) and <strong>keyslots</strong>. A keyslot holds the <strong>master key</strong> (512 bits, random), itself encrypted by <strong>my passphrase</strong>.</p>
+<p><strong>My passphrase decrypts the master key; the master key encrypts the partition.</strong> I never use the master key myself: dm-crypt does, automatically, on every read and write.</p>
+<p><img alt="LUKS: unlocking at boot (diagram in French)" src="../images/install/schemas/luks-demarrage.png" /></p>
+<ul>
+<li><strong>Several passphrases</strong>: LUKS2 has up to 32 keyslots, all opening the same master key (<code>cryptsetup luksAddKey</code>). Changing the passphrase (<code>luksChangeKey</code>) does not re-encrypt the 19 GB.</li>
+<li><strong>argon2id</strong>: the passphrase first goes through a deliberately slow (~1 s), memory-hungry computation. One second for me; years for an attacker trying billions of guesses.</li>
+<li><strong>AES-XTS</strong>: the disk is encrypted sector by sector, and the sector number is part of the computation. The same text in two places gives two different results: the disk looks like noise.</li>
+<li><strong>The header is precious</strong>: if it is damaged, the data is lost, even with the right passphrase. Backup: <code>cryptsetup luksHeaderBackup</code>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Protected?</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VM off, disk or <code>.vdi</code> stolen</td>
+<td>✅</td>
+<td>everything is encrypted, the passphrase is needed</td>
+</tr>
+<tr>
+<td>VM on, <code>.vdi</code> copied</td>
+<td>✅</td>
+<td>the file stays encrypted; the key is only in RAM</td>
+</tr>
+<tr>
+<td>attacker logged into the VM</td>
+<td>❌</td>
+<td>the disk is already open, dm-crypt decrypts for them</td>
+</tr>
+<tr>
+<td>VM's RAM copied</td>
+<td>❌</td>
+<td>the master key is there, in clear</td>
+</tr>
+</tbody>
+</table>
+<p>LUKS protects data <strong>at rest</strong>. Once the disk is open, the other layers (passwords, sudo, SSH, firewall, SELinux) do the protecting.</p>
+<p>See: <code>sudo cryptsetup luksDump /dev/sda3</code> (<code>Version: 2</code>, <code>cipher</code>, <code>Keyslots</code>, <code>PBKDF: argon2id</code>) and <code>sudo cryptsetup status /dev/mapper/luks-*</code>.</p>
+<h3 id="in-depth-swap-and-paging">In depth: swap and paging</h3>
+<p>The kernel cuts RAM into 4 KB <strong>pages</strong>. For each program it keeps a <strong>table</strong> saying where its pages are: that is <strong>paging</strong>.</p>
+<pre><code>program sshd:
+  its page 0  →  RAM page 1052
+  its page 1  →  RAM page 77
+  its page 2  →  swap
+</code></pre>
+<ul>
+<li><strong>RAM full</strong>: the kernel copies a rarely used page to the <strong>swap</strong> on disk (<em>swap out</em>) and frees the RAM.</li>
+<li><strong>The program needs it</strong>: the CPU pauses it (<em>page fault</em>), the kernel reads the page back from swap (<em>swap in</em>), and the program carries on, unaware.</li>
+<li><strong>No swap</strong>: when RAM is full, the <strong>OOM killer</strong> kills a program.</li>
+<li><strong>Why encrypt it</strong>: swap holds pieces of RAM, so sometimes passwords or keys. Mine is an LV in <code>sda3</code>, so it is encrypted.</li>
+</ul>
+<p>See: <code>getconf PAGESIZE</code> (4096), <code>free -h</code>, <code>swapon --show</code>.</p>
+<h3 id="in-depth-the-file-system">In depth: the file system</h3>
+<p><strong>A bare partition is just empty blocks.</strong> The file system is the structure written on top. Formatting means writing that structure (<code>mkfs.xfs</code>).</p>
+<p><strong>The inode</strong> is a file's record: owner, permissions, size, dates, SELinux label, and where the data is. <strong>Not the name</strong>: the name lives in the <strong>directory</strong>, which maps "name → inode number".</p>
+<p><img alt="cat /home/haait-ba/note.txt (diagram in French)" src="../images/install/schemas/inode.png" /></p>
+<p>Renaming a file changes one line of the directory: the inode and the data do not move. See: <code>ls -i</code>, <code>stat</code>.</p>
+<p><strong>The journal.</strong> Creating a file takes several writes (inode, block, record, directory). If the VM dies halfway, the file system is inconsistent. A <strong>journaled</strong> file system first writes what it is about to do in a journal, then does it, then writes "done". After a crash it only replays the journal to finish or cancel: seconds instead of checking the whole disk.</p>
+<p><strong>XFS or ext4</strong></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>XFS</th>
+<th>ext4</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Default on</td>
+<td>Rocky / RHEL</td>
+<td>Debian / Ubuntu</td>
+</tr>
+<tr>
+<td>Large files</td>
+<td>block ranges (<em>extents</em>)</td>
+<td>ranges too</td>
+</tr>
+<tr>
+<td>Parallel writes</td>
+<td>independent zones (<em>allocation groups</em>)</td>
+<td>less suited</td>
+</tr>
+<tr>
+<td>Grow</td>
+<td>✅ even mounted (<code>lvextend -r</code>)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Shrink</td>
+<td>❌ <strong>never</strong></td>
+<td>✅ unmounted (<code>resize2fs</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>So: start small.</strong> If I give 12 GB to <code>/home</code> and <code>/var</code> runs short later, <code>/home</code> cannot give space back. With small volumes and free space in the VG, whichever volume needs it grows with <code>lvextend -r</code>.</p>
+</article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#virtualization-fr">Virtualisation</a><a href="#resources-given-to-the-vm-fr">Ressources données à la VM</a><a href="#linux-red-hat-and-rocky-fr">Linux, Red Hat et Rocky</a><a href="#how-the-machine-boots-fr">Comment la machine démarre</a><a href="#partitions-one-by-one-fr">Les partitions, une par une</a><a href="#luks-encryption-fr">Chiffrement LUKS</a><a href="#lvm-fr">LVM</a><a href="#file-systems-fr">Systèmes de fichiers</a><a href="#installer-choices-fr">Choix dans l'installateur</a><a href="#en-d-tail-hyperviseurs-et-vm">En détail : hyperviseurs et VM</a><a href="#en-d-tail-d-o-vient-rocky">En détail : d'où vient Rocky</a><a href="#en-d-tail-disque-partitions-et-noms">En détail : disque, partitions et noms</a><a href="#en-d-tail-lvm-pas-pas">En détail : LVM pas à pas</a><a href="#en-d-tail-luks">En détail : LUKS</a><a href="#en-d-tail-la-swap-et-la-pagination">En détail : la swap et la pagination</a><a href="#en-d-tail-le-syst-me-de-fichiers">En détail : le système de fichiers</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="virtualization-fr">Virtualisation</h3>
 <p>Une machine virtuelle est un ordinateur qui tourne <strong>à l'intérieur</strong> d'un autre ordinateur.</p>
 <ul>
 <li>L'<strong>hôte</strong> est mon PC sous Linux. Il possède le vrai matériel : processeur, RAM, disque, carte réseau.</li>
@@ -357,7 +582,232 @@
 <li><strong>KDump désactivé</strong> : il réserve de la RAM pour un second noyau qui sauvegarde la mémoire après un plantage. Utile en production, inutile ici.</li>
 <li><strong>Nom d'hôte</strong> : login + 42.</li>
 <li><strong>Mot de passe root et un utilisateur normal</strong> : root n'a aucune limite ; le travail de tous les jours se fait avec un utilisateur normal qui utilise <code>sudo</code> quand c'est nécessaire.</li>
-</ul></article></div>
+</ul>
+<h3 id="en-d-tail-hyperviseurs-et-vm">En détail : hyperviseurs et VM</h3>
+<p>Un hyperviseur <strong>partage</strong> le vrai processeur, la RAM et le disque entre des machines virtuelles.</p>
+<ul>
+<li><strong>Type 1</strong> (<em>bare metal</em>) : installé directement sur le matériel, sans OS en dessous. Exemples : VMware ESXi, Proxmox, Hyper-V. C'est ce qu'on trouve dans les datacenters.</li>
+<li><strong>Type 2</strong> (<em>hosted</em>) : un programme qui tourne dans un OS déjà installé. C'est le cas de <strong>VirtualBox</strong>.</li>
+</ul>
+<p>Pourquoi une VM : <strong>isolation</strong> (on peut casser sans risque pour le PC), <strong>snapshots</strong> (une photo de la VM pour revenir en arrière), <strong>portabilité</strong> (la VM est un fichier qu'on peut copier).</p>
+<h3 id="en-d-tail-d-o-vient-rocky">En détail : d'où vient Rocky</h3>
+<p>Sous Linux, le <strong>code source</strong> est public. Tout le monde peut le lire et le compiler.</p>
+<pre><code>Red Hat         →  écrit RHEL, le vend aux entreprises avec du support
+                   et publie le code source
+CentOS          →  des bénévoles recompilent ce code, sans le logo Red Hat
+(2004 → 2020)      = RHEL gratuit, sans support (racheté par Red Hat en 2014)
+2020            →  Red Hat arrête CentOS et le remplace par CentOS Stream
+Rocky Linux     →  un cofondateur de CentOS, Gregory Kurtzer, recrée une copie
+(2021)             gratuite de RHEL (nom en hommage à Rocky McGaugh)
+</code></pre>
+<p>Aujourd'hui, l'ordre est :</p>
+<pre><code>Fedora  →  CentOS Stream  →  RHEL (payant)  →  Rocky (copie gratuite)
+idées       test des           version          même code,
+nouvelles   patchs             stable           recompilé
+</code></pre>
+<p><strong>« Compatible bug pour bug »</strong> : Rocky compile le même code source que RHEL, avec les mêmes versions. Un programme qui marche sur RHEL marche exactement pareil sur Rocky, et même un bug de RHEL existe au même endroit dans Rocky.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Debian</th>
+<th>Rocky Linux</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Origine</td>
+<td>projet communautaire (1993)</td>
+<td>copie gratuite de RHEL</td>
+</tr>
+<tr>
+<td>Paquets</td>
+<td><code>.deb</code>, <code>dpkg</code></td>
+<td><code>.rpm</code>, <code>rpm</code></td>
+</tr>
+<tr>
+<td>Gestionnaire de paquets</td>
+<td><code>apt</code></td>
+<td><code>dnf</code> (avant : <code>yum</code>)</td>
+</tr>
+<tr>
+<td>Contrôle d'accès obligatoire</td>
+<td>AppArmor</td>
+<td>SELinux</td>
+</tr>
+<tr>
+<td>Pare-feu simple</td>
+<td>UFW</td>
+<td>firewalld</td>
+</tr>
+<tr>
+<td>Noyau</td>
+<td>Linux, compilé par Debian</td>
+<td>Linux, compilé par Red Hat (<code>6.12.0-…el10</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Pourquoi j'ai choisi Rocky</strong> : je connaissais déjà Debian, mais pas la famille Red Hat. Rocky m'apprend les outils qu'on trouve en entreprise : <code>dnf</code>, SELinux et firewalld. C'est plus difficile, mais j'apprends plus.</p>
+<h3 id="en-d-tail-disque-partitions-et-noms">En détail : disque, partitions et noms</h3>
+<p><strong>Un disque</strong> est une longue suite de cases numérotées de 512 octets. Mon disque de 20 Go en a <strong>41 943 040</strong>.</p>
+<p><strong>Une partition</strong> est une plage de cases réservée à un usage. Au début du disque, une <strong>table des partitions</strong> (GPT) note où chacune commence et finit.</p>
+<pre><code>s   d   a   1
+│   │   │   └─ numéro de la partition
+│   │   └───── lettre du disque : a = 1er, b = 2e…
+│   └───────── d = disk
+└───────────── s = SCSI/SATA
+</code></pre>
+<p><code>sda</code> = le disque entier ; <code>sda1</code>, <code>sda2</code>, <code>sda3</code> = ses partitions ; <code>sr0</code> = le lecteur CD virtuel.</p>
+<p><strong>Pourquoi partitionner :</strong></p>
+<ol>
+<li><strong>Un problème reste enfermé</strong> : si <code>/var/log</code> se remplit, seul <code>/var/log</code> est plein, le système continue.</li>
+<li><strong>Des règles différentes</strong> : <code>/tmp</code> peut être monté en <code>noexec</code> (aucun programme ne peut y être lancé).</li>
+<li><strong>Le démarrage</strong> : <code>/boot</code> doit rester lisible avant la phrase LUKS.</li>
+</ol>
+<p><strong>Mon disque n'a que 3 vraies partitions :</strong></p>
+<pre><code>sda (20 Go)
+| sda1 (1 Mo) | sda2 (1 Go) |          sda3 (~19 Go)          |
+  BIOS boot     /boot          LUKS (chiffré) → LVM → / /home /var…
+</code></pre>
+<ul>
+<li><code>sda1</code> : une toute petite zone pour <strong>GRUB</strong> (démarrage BIOS avec une table GPT). Pas de point de montage.</li>
+<li><code>sda2</code> : <code>/boot</code>, le noyau et l'initramfs. <strong>Non chiffrée</strong> : GRUB doit la lire avant la phrase.</li>
+<li><code>sda3</code> : tout le reste, chiffré par LUKS, puis découpé par LVM.</li>
+</ul>
+<h3 id="en-d-tail-lvm-pas-pas">En détail : LVM pas à pas</h3>
+<p><strong>Le problème des partitions classiques.</strong> Une partition est une plage de cases <strong>collées</strong>. Pour agrandir <code>/home</code>, il faut des cases libres <strong>juste après</strong> lui. Si <code>/var</code> est derrière, c'est bloqué : on écraserait ses données.</p>
+<p><strong>L'idée de LVM : des morceaux numérotés.</strong> LVM coupe une partition en morceaux de <strong>4 Mo</strong> (<em>Physical Extents</em>, PE), numérotés 0, 1, 2… Numéroter est un simple calcul : le morceau N commence à N × 4 Mo.</p>
+<p><img alt="LVM en 3 étapes" src="../images/install/schemas/lvm-3-etapes.png" /></p>
+<ul>
+<li><strong>PV</strong> (<em>Physical Volume</em>) : une partition préparée pour LVM (<code>pvcreate</code>) et coupée en morceaux. Un PV = une partition.</li>
+<li><strong>VG</strong> (<em>Volume Group</em>) : rassemble les morceaux de tous ses PV (<code>vgcreate</code>, <code>vgextend</code>). Il sait quels morceaux sont libres et les distribue. On ne l'utilise pas directement.</li>
+<li><strong>LV</strong> (<em>Logical Volume</em>) : un volume fait d'une <strong>liste de morceaux</strong> pris dans le VG (<code>lvcreate</code>). C'est lui qu'on formate et qu'on monte, comme une partition.</li>
+</ul>
+<p><strong>La table de LVM.</strong> Au début de chaque PV, LVM garde une petite table (les métadonnées) :</p>
+<pre><code>home : A0, A1, A2, A3, B0, B1
+var  : A4, A5, A6
+</code></pre>
+<p>Quand Linux écrit à 18 Mo dans <code>home</code> : 18 ÷ 4 = 4, reste 2 → le n° 4 de la liste de <code>home</code> est <strong>B0</strong> → LVM écrit dans la partition B, à 2 Mo. Linux ne voit jamais cette traduction.</p>
+<p><strong>Agrandir</strong> un LV, c'est ajouter des numéros à sa liste (<code>lvextend -r</code>). Rien n'est déplacé, la machine reste allumée.</p>
+<p><img alt="Pourquoi LVM : agrandir /home" src="../images/install/schemas/lvm.png" /></p>
+<p><strong>Sur ma VM :</strong></p>
+<pre><code>sda3 → LUKS déchiffre → PV → VG LVMGroup → 7 LV
+LV root → /        LV home → /home    LV var → /var       LV srv → /srv
+LV tmp  → /tmp     LV var-log → /var/log                  LV swap
+</code></pre>
+<p>Ces 7 volumes n'existent que dans la table de LVM, à l'intérieur de <code>sda3</code>. Ils sont tous chiffrés, parce qu'ils sont tous dans <code>sda3</code>.</p>
+<p><strong><code>var-log</code> ou <code>/var/log</code> ?</strong> <code>var-log</code> est le <strong>nom</strong> du volume (un nom ne peut pas contenir de <code>/</code>). <code>/var/log</code> est l'<strong>endroit</strong> où il est accroché. Sur le disque, <code>var</code> et <code>var-log</code> sont deux volumes <strong>côte à côte</strong>. Seuls leurs dossiers sont imbriqués. Au démarrage : <code>/</code> est monté, puis <code>/var</code>, puis <code>/var/log</code> par-dessus. Dans <code>lsblk</code>, le nom s'écrit <code>LVMGroup-var--log</code> : le <code>-</code> du nom est doublé pour ne pas être confondu avec le séparateur.</p>
+<p>Voir : <code>lsblk</code>, <code>sudo pvs</code>, <code>sudo vgs</code>, <code>sudo lvs</code> (<code>pvdisplay</code>, <code>vgdisplay</code> : <code>PE Size 4.00 MiB</code>, <code>Total PE</code>, <code>Free PE</code>).</p>
+<h3 id="en-d-tail-luks">En détail : LUKS</h3>
+<p><strong>LUKS</strong> (<em>Linux Unified Key Setup</em>) est le format standard de chiffrement de partition sous Linux (LUKS2 sur Rocky 10).</p>
+<pre><code>LUKS        →  le FORMAT : comment la partition chiffrée est organisée
+cryptsetup  →  l'OUTIL : la commande pour créer, ouvrir, fermer
+dm-crypt    →  la partie du NOYAU qui chiffre et déchiffre
+</code></pre>
+<p><strong>Dans <code>sda3</code> :</strong></p>
+<pre><code>| EN-TÊTE LUKS (~16 Mo)  |           DONNÉES CHIFFRÉES (~19 Go)           |
+</code></pre>
+<p>L'en-tête contient l'algorithme (<code>aes-xts-plain64</code>) et des <strong>keyslots</strong>. Un keyslot contient la <strong>clé maître</strong> (512 bits, créée au hasard), elle-même chiffrée par <strong>ma phrase</strong>.</p>
+<p><strong>Ma phrase déchiffre la clé maître, et la clé maître chiffre la partition.</strong> Ce n'est pas moi qui utilise la clé maître : c'est dm-crypt, automatiquement, à chaque lecture et écriture.</p>
+<p><img alt="LUKS : le déverrouillage au démarrage" src="../images/install/schemas/luks-demarrage.png" /></p>
+<ul>
+<li><strong>Plusieurs phrases</strong> : LUKS2 a jusqu'à 32 keyslots, qui ouvrent tous la même clé maître (<code>cryptsetup luksAddKey</code>). Changer de phrase (<code>luksChangeKey</code>) ne rechiffre pas les 19 Go.</li>
+<li><strong>argon2id</strong> : ma phrase passe d'abord par un calcul volontairement lent (~1 s) et gourmand en RAM. Une seconde pour moi ; des années pour un attaquant qui essaie des milliards de phrases.</li>
+<li><strong>AES-XTS</strong> : le disque est chiffré secteur par secteur, et le numéro du secteur entre dans le calcul. Le même texte à deux endroits donne deux résultats différents : le disque ressemble à du bruit.</li>
+<li><strong>L'en-tête est précieux</strong> : s'il est abîmé, les données sont perdues, même avec la bonne phrase. Sauvegarde : <code>cryptsetup luksHeaderBackup</code>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Protégé ?</th>
+<th>Pourquoi</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VM éteinte, disque ou <code>.vdi</code> volé</td>
+<td>✅</td>
+<td>tout est chiffré, il faut la phrase</td>
+</tr>
+<tr>
+<td>VM allumée, <code>.vdi</code> copié</td>
+<td>✅</td>
+<td>le fichier reste chiffré ; la clé n'est qu'en RAM</td>
+</tr>
+<tr>
+<td>attaquant connecté dans la VM</td>
+<td>❌</td>
+<td>le disque est déjà ouvert, dm-crypt déchiffre pour lui</td>
+</tr>
+<tr>
+<td>RAM de la VM copiée</td>
+<td>❌</td>
+<td>la clé maître y est, en clair</td>
+</tr>
+</tbody>
+</table>
+<p>LUKS protège les données <strong>au repos</strong>. Une fois le disque ouvert, ce sont les autres couches (mots de passe, sudo, SSH, pare-feu, SELinux) qui protègent.</p>
+<p>Voir : <code>sudo cryptsetup luksDump /dev/sda3</code> (<code>Version: 2</code>, <code>cipher</code>, <code>Keyslots</code>, <code>PBKDF: argon2id</code>) et <code>sudo cryptsetup status /dev/mapper/luks-*</code>.</p>
+<h3 id="en-d-tail-la-swap-et-la-pagination">En détail : la swap et la pagination</h3>
+<p>Le noyau découpe la RAM en <strong>pages</strong> de 4 Ko. Pour chaque programme, il garde une <strong>table</strong> qui dit où sont ses pages : c'est la <strong>pagination</strong>.</p>
+<pre><code>programme sshd :
+  sa page 0  →  page RAM 1052
+  sa page 1  →  page RAM 77
+  sa page 2  →  swap
+</code></pre>
+<ul>
+<li><strong>RAM pleine</strong> : le noyau copie une page peu utilisée dans la <strong>swap</strong>, sur le disque (<em>swap out</em>), et libère la RAM.</li>
+<li><strong>Le programme en a besoin</strong> : le processeur l'arrête un instant (<em>page fault</em>), le noyau relit la page depuis la swap (<em>swap in</em>), et le programme continue sans rien voir.</li>
+<li><strong>Sans swap</strong> : quand la RAM est pleine, l'<strong>OOM killer</strong> tue un programme.</li>
+<li><strong>Pourquoi la chiffrer</strong> : la swap contient des morceaux de RAM, donc parfois des mots de passe ou des clés. La mienne est un LV dans <code>sda3</code>, donc chiffrée.</li>
+</ul>
+<p>Voir : <code>getconf PAGESIZE</code> (4096), <code>free -h</code>, <code>swapon --show</code>.</p>
+<h3 id="en-d-tail-le-syst-me-de-fichiers">En détail : le système de fichiers</h3>
+<p><strong>Une partition seule n'est que des blocs vides.</strong> Le système de fichiers est l'organisation écrite dessus. Formater, c'est écrire cette organisation (<code>mkfs.xfs</code>).</p>
+<p><strong>L'inode</strong> est la fiche d'un fichier : propriétaire, droits, taille, dates, étiquette SELinux, et l'endroit des données. <strong>Pas le nom</strong> : le nom est dans le <strong>dossier</strong>, qui associe « nom → numéro d'inode ».</p>
+<p><img alt="cat /home/haait-ba/note.txt" src="../images/install/schemas/inode.png" /></p>
+<p>Renommer un fichier, c'est changer une ligne du dossier : l'inode et les données ne bougent pas. Voir : <code>ls -i</code>, <code>stat</code>.</p>
+<p><strong>Le journal.</strong> Créer un fichier demande plusieurs écritures (inode, bloc, fiche, dossier). Si la VM s'éteint au milieu, le système de fichiers est incohérent. Un système <strong>journalisé</strong> note d'abord dans un journal ce qu'il va faire, puis le fait, puis note « terminé ». Après un plantage, il relit seulement le journal pour finir ou annuler : quelques secondes au lieu de vérifier tout le disque.</p>
+<p><strong>XFS ou ext4</strong></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>XFS</th>
+<th>ext4</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Par défaut sur</td>
+<td>Rocky / RHEL</td>
+<td>Debian / Ubuntu</td>
+</tr>
+<tr>
+<td>Gros fichiers</td>
+<td>plages de blocs (<em>extents</em>)</td>
+<td>plages aussi</td>
+</tr>
+<tr>
+<td>Écritures simultanées</td>
+<td>zones indépendantes (<em>allocation groups</em>)</td>
+<td>moins adapté</td>
+</tr>
+<tr>
+<td>Agrandir</td>
+<td>✅ même monté (<code>lvextend -r</code>)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Réduire</td>
+<td>❌ <strong>jamais</strong></td>
+<td>✅ démonté (<code>resize2fs</code>)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Donc : commencer petit.</strong> Si je donne 12 Go à <code>/home</code> et que <code>/var</code> en manque plus tard, <code>/home</code> ne peut pas rendre l'espace. Avec des volumes petits et de l'espace libre dans le VG, celui qui en a besoin grandit avec <code>lvextend -r</code>.</p>
+</article></div>
 <section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><h3 class="ph3" id="p-vm">1. Create the VM in VirtualBox</h3>
 <figure class="step"><a href="../images/install/01-new-vm.jpg" target="_blank"><img src="../images/install/01-new-vm.jpg" alt="Name, ISO and OS type" loading="lazy"></a><figcaption><b class="st">Name, ISO and OS type</b><p>In VirtualBox: <em>New</em>. The VM is named <code>Born2BeRoot</code>; VirtualBox creates a folder with its config and its disk. The ISO is the Rocky 10.3 <em>minimal</em> installer (no GUI). OS type Linux / Red Hat 64-bit, detected from the ISO, gives sensible defaults. <b>Unattended installation stays unticked</b>, otherwise VirtualBox installs Rocky by itself with automatic partitions and no LUKS/LVM.</p></figcaption></figure>
 <figure class="step"><a href="../images/install/02-hardware.jpg" target="_blank"><img src="../images/install/02-hardware.jpg" alt="Virtual hardware" loading="lazy"></a><figcaption><b class="st">Virtual hardware</b><p>2048 MB of RAM: enough for a server without GUI, and the installer runs entirely in RAM. 1 CPU is plenty. <b>Use EFI is unticked</b>: the VM boots in classic BIOS mode, which is why a tiny 1 MB <em>biosboot</em> partition will be needed for GRUB.</p></figcaption></figure>
