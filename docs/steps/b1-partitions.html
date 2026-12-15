@@ -112,70 +112,152 @@ findmnt --real             # where each volume is mounted, with its options
 cat /etc/fstab             # what is mounted at boot
 </code></pre>
 <p>The <code>lsblk</code> output must match the subject's example: same volume names, same nesting, sizes of my own choice.</p></article></div>
-<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#why-more-partitions-fr">Pourquoi plus de partitions</a><a href="#layout-on-a-20-gb-disk-fr">Découpage d'un disque de 20 Go</a><a href="#one-encryption-layer-fr">Une seule couche de chiffrement</a><a href="#mount-options-fr">Options de montage</a><a href="#growing-a-volume-later-fr">Agrandir un volume plus tard</a><a href="#checking-it-fr">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="why-more-partitions-fr">Pourquoi plus de partitions</h3>
-<p>Le bonus demande un découpage plus détaillé, avec des tailles que je choisis et justifie. Répartir le système sur plus de volumes apporte :</p>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#ce-que-demande-le-sujet">Ce que demande le sujet</a><a href="#vraies-partitions-et-volumes-logiques">Vraies partitions et volumes logiques</a><a href="#pourquoi-d-couper-en-plus-de-volumes">Pourquoi découper en plus de volumes</a><a href="#quoi-sert-chaque-volume">À quoi sert chaque volume</a><a href="#les-tailles-sur-un-disque-de-20-gb">Les tailles sur un disque de 20 GB</a><a href="#un-seul-chiffrement">Un seul chiffrement</a><a href="#les-options-de-montage">Les options de montage</a><a href="#agrandir-un-volume-plus-tard">Agrandir un volume plus tard</a><a href="#v-rifier">Vérifier</a><a href="#practice"><b>En pratique</b></a></nav><article class="article">
+<h3 id="ce-que-demande-le-sujet">Ce que demande le sujet</h3>
+<p>La partie obligatoire demande peu de volumes. Le bonus demande <strong>la même structure que l'exemple du sujet</strong> :</p>
+<pre><code>sda
+├─sda1                1M    (biosboot)
+├─sda2                1G    /boot          (pas chiffrée)
+└─sda3                      (chiffrée LUKS)
+  └─luks-...
+    ├─LVMGroup-root         /
+    ├─LVMGroup-swap         [SWAP]
+    ├─LVMGroup-home         /home
+    ├─LVMGroup-var          /var
+    ├─LVMGroup-srv          /srv
+    ├─LVMGroup-tmp          /tmp
+    └─LVMGroup-var--log     /var/log
+</code></pre>
+<p>Le sujet précise : <strong>les tailles de l'exemple sont au hasard</strong>. C'est à moi de choisir des tailles adaptées, sans gaspiller.</p>
+<h3 id="vraies-partitions-et-volumes-logiques">Vraies partitions et volumes logiques</h3>
+<p>Erreur fréquente : dire que <code>/home</code> ou <code>/tmp</code> sont des partitions. C'est faux.</p>
 <ul>
-<li><strong>L'isolation</strong> : des journaux qui explosent remplissent <code>/var/log</code>, pas <code>/</code> ; le système continue de tourner.</li>
-<li><strong>Des options de montage selon l'usage</strong> : <code>noexec,nosuid,nodev</code> sur <code>/tmp</code> ou <code>/home</code>, pour que rien ne puisse y être exécuté.</li>
-<li><strong>La maintenance</strong> : <code>/home</code> ou <code>/srv</code> peuvent être sauvegardés à part, et <code>/</code> peut être réinstallé sans perdre de données.</li>
+<li><strong>Les vraies partitions</strong> sont découpées directement sur le disque <code>sda</code>. Il y en a seulement <strong>3</strong> : <code>sda1</code> (biosboot), <code>sda2</code> (<code>/boot</code>) et <code>sda3</code> (chiffrée).</li>
+<li><strong>Les volumes logiques</strong> sont créés par <strong>LVM</strong>, <strong>à l'intérieur</strong> de <code>sda3</code> : <code>root</code>, <code>swap</code>, <code>home</code>, <code>var</code>, <code>srv</code>, <code>tmp</code>, <code>var-log</code>.</li>
 </ul>
-<h3 id="layout-on-a-20-gb-disk-fr">Découpage d'un disque de 20 Go</h3>
+<p>Dans <code>lsblk</code>, la colonne <strong>TYPE</strong> le montre :</p>
+<table>
+<thead>
+<tr>
+<th>TYPE</th>
+<th>Veut dire</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>part</code></td>
+<td>vraie partition (sda1, sda2, sda3)</td>
+</tr>
+<tr>
+<td><code>crypt</code></td>
+<td>la couche LUKS ouverte</td>
+</tr>
+<tr>
+<td><code>lvm</code></td>
+<td>volume logique</td>
+</tr>
+</tbody>
+</table>
+<h3 id="pourquoi-d-couper-en-plus-de-volumes">Pourquoi découper en plus de volumes</h3>
+<p><strong>1. Un volume plein ne bloque pas les autres.</strong> Sans volume <code>/var/log</code> séparé, des logs qui grossissent sans arrêt remplissent <code>/</code>. Le système ne peut plus écrire et des services plantent. Avec un volume séparé, seul <code>/var/log</code> est plein, et <code>/</code> continue de marcher.</p>
+<p><strong>2. Des règles différentes pour chaque volume.</strong> On peut monter <code>/tmp</code> avec l'option <code>noexec</code> : personne ne peut lancer un programme depuis <code>/tmp</code>, alors que tout le monde peut y écrire.</p>
+<p><strong>3. La maintenance.</strong> On peut sauvegarder <code>/home</code> ou <code>/srv</code> à part, ou réinstaller <code>/</code> sans toucher aux données.</p>
+<h3 id="quoi-sert-chaque-volume">À quoi sert chaque volume</h3>
+<table>
+<thead>
+<tr>
+<th>Volume</th>
+<th>Contient</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/</code> (root)</td>
+<td>le système : programmes, <code>/etc</code>…</td>
+</tr>
+<tr>
+<td><code>swap</code></td>
+<td>la mémoire de secours quand la RAM est pleine</td>
+</tr>
+<tr>
+<td><code>/home</code></td>
+<td>les fichiers des utilisateurs</td>
+</tr>
+<tr>
+<td><code>/var</code></td>
+<td>les données qui changent : cache de <code>dnf</code>, <strong>base MariaDB</strong> (<code>/var/lib/mysql</code>)</td>
+</tr>
+<tr>
+<td><code>/srv</code></td>
+<td>les données servies par la machine</td>
+</tr>
+<tr>
+<td><code>/tmp</code></td>
+<td>les fichiers temporaires</td>
+</tr>
+<tr>
+<td><code>/var/log</code></td>
+<td>les journaux : système, sudo, SELinux, web, fail2ban</td>
+</tr>
+</tbody>
+</table>
+<h3 id="les-tailles-sur-un-disque-de-20-gb">Les tailles sur un disque de 20 GB</h3>
 <table>
 <thead>
 <tr>
 <th>Volume</th>
 <th>Taille</th>
-<th>Pourquoi cette taille</th>
+<th>Pourquoi</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>/boot</code> (non chiffré)</td>
-<td>1 Go</td>
-<td>2 à 3 noyaux + initramfs (~150 Mo chacun) ; le défaut de Rocky</td>
+<td><code>/boot</code> (pas chiffrée)</td>
+<td>1 GB</td>
+<td>2 ou 3 noyaux + initramfs (environ 150 MB chacun) ; valeur par défaut de Rocky</td>
 </tr>
 <tr>
 <td><code>/</code></td>
-<td>6 Go</td>
-<td>système minimal ~2 Go + pile web, avec de la place pour les mises à jour</td>
+<td>6 GB</td>
+<td>système minimal (environ 2 GB) + pile web, avec de la place pour les mises à jour</td>
 </tr>
 <tr>
 <td><code>swap</code></td>
-<td>1,5 Go</td>
-<td>environ la RAM de la VM ; mémoire de secours</td>
+<td>1,5 GB</td>
+<td>à peu près la RAM de la VM ; mémoire de secours</td>
 </tr>
 <tr>
 <td><code>/home</code></td>
-<td>3 Go</td>
-<td>fichiers des utilisateurs, légers sur un serveur</td>
+<td>3 GB</td>
+<td>fichiers des utilisateurs, peu utilisés sur un serveur</td>
 </tr>
 <tr>
 <td><code>/var</code></td>
-<td>3 Go</td>
-<td>cache des paquets et <strong>base de données MariaDB</strong> (<code>/var/lib/mysql</code>)</td>
+<td>3 GB</td>
+<td>cache des paquets et <strong>base MariaDB</strong></td>
 </tr>
 <tr>
 <td><code>/srv</code></td>
-<td>1,5 Go</td>
-<td>données servies par la machine, par ex. le site web</td>
+<td>1,5 GB</td>
+<td>données servies par la machine</td>
 </tr>
 <tr>
 <td><code>/tmp</code></td>
-<td>1,5 Go</td>
-<td>fichiers temporaires, isolés de <code>/</code></td>
+<td>1,5 GB</td>
+<td>fichiers temporaires, séparés de <code>/</code></td>
 </tr>
 <tr>
 <td><code>/var/log</code></td>
-<td>le reste (~2,5 Go)</td>
-<td>journaux du système, E/S de sudo, audit SELinux, web et fail2ban</td>
+<td>le reste (environ 2,5 GB)</td>
+<td>journaux système, sudo, SELinux, web et fail2ban</td>
 </tr>
 </tbody>
 </table>
-<p>XFS peut grandir mais jamais rétrécir, donc les tailles commencent modestes ; n'importe quel volume peut être agrandi plus tard avec <code>lvextend -r</code> s'il reste de la place dans la réserve.</p>
-<h3 id="one-encryption-layer-fr">Une seule couche de chiffrement</h3>
-<p>Le chiffrement est activé <strong>une seule fois</strong>, sur la partition sous LVM. Recocher « chiffrer » sur un volume logique le chiffre une seconde fois à l'intérieur de la première couche : deux fois plus de phrases de passe, du travail en plus pour le processeur et aucune sécurité en plus.</p>
-<h3 id="mount-options-fr">Options de montage</h3>
-<p>Chaque ligne de <code>/etc/fstab</code> peut porter des options qui limitent ce que le volume autorise :</p>
+<p>XFS peut <strong>grandir</strong> mais <strong>jamais rétrécir</strong>. Je commence donc petit, et je peux agrandir plus tard si le groupe a encore de la place.</p>
+<h3 id="un-seul-chiffrement">Un seul chiffrement</h3>
+<p>Le chiffrement est activé <strong>une seule fois</strong>, sur la partition qui contient LVM (<code>sda3</code>). Cocher « chiffrer » aussi sur un volume logique le chiffrerait une deuxième fois, à l'intérieur du premier : deux phrases de passe, plus de travail pour le processeur, et aucune sécurité en plus.</p>
+<h3 id="les-options-de-montage">Les options de montage</h3>
+<p>Chaque ligne de <code>/etc/fstab</code> peut avoir des options qui limitent ce que le volume permet :</p>
 <table>
 <thead>
 <tr>
@@ -187,7 +269,7 @@ cat /etc/fstab             # what is mounted at boot
 <tbody>
 <tr>
 <td><code>noexec</code></td>
-<td>aucun programme ne peut être exécuté depuis le volume</td>
+<td>aucun programme ne peut être lancé depuis ce volume</td>
 <td><code>/tmp</code>, <code>/var/tmp</code></td>
 </tr>
 <tr>
@@ -197,25 +279,25 @@ cat /etc/fstab             # what is mounted at boot
 </tr>
 <tr>
 <td><code>nodev</code></td>
-<td>les fichiers de périphériques sont ignorés</td>
+<td>les fichiers de périphérique sont ignorés</td>
 <td>tout sauf <code>/</code> et <code>/dev</code></td>
 </tr>
 </tbody>
 </table>
-<p><code>/tmp</code> est modifiable par tout le monde, c'est donc l'endroit préféré d'un attaquant pour déposer un programme ; <code>noexec</code> empêche ce programme de s'y exécuter. Ces options sont un raffinement, pas une exigence du sujet.</p>
-<h3 id="growing-a-volume-later-fr">Agrandir un volume plus tard</h3>
-<p>Si <code>/var/log</code> se remplit, LVM me permet de l'agrandir sans réinstaller, tant que le groupe de volumes a encore des extents libres :</p>
+<p><code>/tmp</code> est ouvert en écriture à tout le monde. Un attaquant aime y déposer un programme ; avec <code>noexec</code>, il ne peut pas le lancer depuis là. Ces options sont une amélioration, pas une exigence du sujet.</p>
+<h3 id="agrandir-un-volume-plus-tard">Agrandir un volume plus tard</h3>
+<p>Si <code>/var/log</code> se remplit, LVM permet de l'agrandir sans réinstaller, tant que le groupe a encore de la place libre :</p>
 <ol>
-<li><code>vgs</code> montre l'espace libre restant dans LVMGroup.</li>
-<li><code>lvextend -r -L +1G /dev/LVMGroup/var-log</code> agrandit le volume <strong>et</strong> son système de fichiers XFS en une seule étape (<code>-r</code> = resize).</li>
-<li><code>df -h /var/log</code> montre la nouvelle taille, avec le volume toujours monté.</li>
+<li><code>vgs</code> montre la place libre dans LVMGroup.</li>
+<li><code>lvextend -r -L +1G /dev/LVMGroup/var-log</code> agrandit le volume <strong>et</strong> son système de fichiers XFS en une seule étape (<code>-r</code> = redimensionner).</li>
+<li><code>df -h /var/log</code> montre la nouvelle taille, sans démonter le volume.</li>
 </ol>
-<p>Laisser un peu d'espace libre dans le groupe est donc un choix délibéré : c'est une réserve pour le volume qui finira par en avoir besoin.</p>
-<h3 id="checking-it-fr">Vérification</h3>
+<p>Garder un peu de place libre dans le groupe est donc un choix : c'est une réserve pour le volume qui en aura besoin.</p>
+<h3 id="v-rifier">Vérifier</h3>
 <pre><code>lsblk                      # l'arbre : sda → sda3 → luks → LVMGroup-*
-sudo vgs ; sudo lvs        # la réserve et les volumes avec leurs tailles
+sudo vgs ; sudo lvs        # le groupe et les volumes, avec leurs tailles
 findmnt --real             # où chaque volume est monté, avec ses options
 cat /etc/fstab             # ce qui est monté au démarrage
 </code></pre>
-<p>La sortie de <code>lsblk</code> doit correspondre à l'exemple du sujet : mêmes noms de volumes, même imbrication, tailles de mon choix.</p></article></div>
+<p>La sortie de <code>lsblk</code> doit ressembler à l'exemple du sujet : mêmes noms, même imbrication, tailles choisies par moi.</p></article></div>
 <section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/b1-partitions-1.png" alt="lsblk"> --><div class="slot">Screenshot 1<small>images/b1-partitions-1.png</small></div><figcaption><code>lsblk</code> · the tree: sda → sda3 → luks → LVMGroup-*</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b1-partitions-2.png" alt="sudo vgs ; sudo lvs"> --><div class="slot">Screenshot 2<small>images/b1-partitions-2.png</small></div><figcaption><code>sudo vgs ; sudo lvs</code> · pool and volumes with their sizes</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b1-partitions-3.png" alt="findmnt --real"> --><div class="slot">Screenshot 3<small>images/b1-partitions-3.png</small></div><figcaption><code>findmnt --real</code> · where each volume is mounted, with its options</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b1-partitions-4.png" alt="cat /etc/fstab"> --><div class="slot">Screenshot 4<small>images/b1-partitions-4.png</small></div><figcaption><code>cat /etc/fstab</code> · what is mounted at boot</figcaption></figure></div></section><div class="pn"><a href="08-submission.html"><small>← Previous</small>Submission</a><a class="r" href="b2-wordpress.html"><small>Next →</small>WordPress</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
