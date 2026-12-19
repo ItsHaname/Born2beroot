@@ -55,7 +55,7 @@ Born2beroot is the system administration project of the 42 curriculum: set up a 
 
 | | Bonus | What it covers | |
 |:-:|---|---|:-:|
-| 🗂️ | [**Partitions**](https://itshaname.github.io/Born2beroot/steps/b1-partitions.html) | Detailed LVM layout with `/srv`, `/var/log` and sized volumes | 🚧 |
+| 🗂️ | [**Partitions**](https://itshaname.github.io/Born2beroot/steps/b1-partitions.html) | Detailed LVM layout with `/srv`, `/var/log` and sized volumes | ✅ |
 | 🌐 | [**WordPress**](https://itshaname.github.io/Born2beroot/steps/b2-wordpress.html) | A WordPress site on lighttpd, PHP-FPM and MariaDB | 🚧 |
 | 🚫 | [**fail2ban**](https://itshaname.github.io/Born2beroot/steps/b3-fail2ban.html) | Banning IPs that brute-force SSH | 🚧 |
 
