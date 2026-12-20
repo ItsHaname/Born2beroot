@@ -6,10 +6,10 @@
 <a class="back" href="../index.html#mandatory">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg></div><div><div class="lbl">Step 8</div><h1>Submission</h1></div></div>
 <p class="lead">SHA-1 signature of the virtual disk, README and defense.</p>
-<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#what-is-handed-in">What is handed in</a><a href="#hash-functions">Hash functions</a><a href="#why-the-signature-changes">Why the signature changes</a><a href="#snapshots-and-clones">Snapshots and clones</a><a href="#the-readme">The README</a><a href="#computing-the-fingerprint">Computing the fingerprint</a><a href="#the-git-repository">The Git repository</a><a href="#before-handing-in">Before handing in</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-is-handed-in">What is handed in</h3>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#what-is-handed-in">What is handed in</a><a href="#hash-functions">Hash functions</a><a href="#why-the-signature-changes">Why the signature changes</a><a href="#snapshots-and-clones">Snapshots and clones</a><a href="#the-readme">The README</a><a href="#computing-the-fingerprint">Computing the fingerprint</a><a href="#the-git-repository">The Git repository</a><a href="#before-handing-in">Before handing in</a><a href="#on-defense-day">On defense day</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-is-handed-in">What is handed in</h3>
 <p>The virtual machine itself (several GB) is not submitted. The Git repository only contains a <strong><code>signature.txt</code></strong> file with the <strong>SHA-1 hash</strong> of the <code>.vdi</code> disk, and a <strong>README.md</strong>. On defense day, the evaluator computes the hash of my <code>.vdi</code> and compares: if they differ, the machine changed since submission.</p>
 <h3 id="hash-functions">Hash functions</h3>
-<p>A hash function turns data of any size (here 20 GB) into a fixed-size <strong>fingerprint</strong>: SHA-1 produces 160 bits, written as 40 hexadecimal characters.</p>
+<p>A hash function turns data of any size (here a 2.6 GB file for a 20 GB disk) into a fixed-size <strong>fingerprint</strong>: SHA-1 produces 160 bits, written as 40 hexadecimal characters.</p>
 <ul>
 <li><strong>Deterministic</strong>: the same file always gives the same fingerprint.</li>
 <li><strong>Avalanche effect</strong>: changing one bit changes the whole fingerprint.</li>
@@ -24,9 +24,40 @@
 <li>A <strong>snapshot</strong> freezes the VM: VirtualBox stops writing to the original <code>.vdi</code> and sends new writes to a separate differencing file. Deleting a snapshot merges those writes back, which changes the hash.</li>
 <li>A <strong>clone</strong> is a full copy of the VM. Practising on a clone is the simplest way to keep the original untouched.</li>
 </ul>
-<p>The safe order: finish and check everything → shut down cleanly → clone for practice → hash the <strong>original</strong> <code>.vdi</code> → commit <code>signature.txt</code> → never boot the original before the defense.</p>
+<p>The safe order: finish and check everything → shut down cleanly → hash the <strong>original</strong> <code>.vdi</code> → commit <code>signature.txt</code> → never boot the original before the defense (only a clone).</p>
 <h3 id="the-readme">The README</h3>
-<p>The subject requires a README that lets anyone understand the project quickly: an italic first line crediting the author, a <strong>Description</strong>, <strong>Instructions</strong>, <strong>Resources</strong> (including how AI was used), and a project description explaining the choice of operating system, the design choices (partitioning, security policies, user management, services) and four comparisons: Debian vs Rocky, AppArmor vs SELinux, UFW vs firewalld, VirtualBox vs UTM.</p>
+<p>The subject requires a <code>README.md</code> at the root of the repository, next to <code>signature.txt</code>. It lets anyone understand the project quickly:</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>first line</td>
+<td>in italics: <em>This project has been created as part of the 42 curriculum by haait-ba.</em></td>
+</tr>
+<tr>
+<td><strong>Description</strong></td>
+<td>the goal of the project and a short overview</td>
+</tr>
+<tr>
+<td><strong>Instructions</strong></td>
+<td>how to check the signature, run the VM and connect (port forwarding)</td>
+</tr>
+<tr>
+<td><strong>Resources</strong></td>
+<td>documentation used, and <strong>how AI was used</strong> (for which tasks)</td>
+</tr>
+<tr>
+<td><strong>Project description</strong></td>
+<td>choice of OS (advantages and disadvantages), design choices (partitioning, security policies, user management, services) and four comparisons: Debian vs Rocky, AppArmor vs SELinux, UFW vs firewalld, VirtualBox vs UTM</td>
+</tr>
+</tbody>
+</table>
+<p>The README can be added or fixed after the signature: it is in Git, not in the VM, so the hash does not change.</p>
 <h3 id="computing-the-fingerprint">Computing the fingerprint</h3>
 <p>The command depends on the host system, but the result is the same 40 characters:</p>
 <table>
@@ -51,50 +82,95 @@
 </tr>
 </tbody>
 </table>
-<p>Reading 20 GB takes a while: the whole file is read once, block by block. The VM must be <strong>powered off</strong> (not paused or saved) when the hash is computed, otherwise VirtualBox may still write to the disk.</p>
+<p>Reading a few GB takes a while: the whole file is read once, block by block. The VM must be <strong>powered off</strong> (not paused or saved) when the hash is computed, otherwise VirtualBox may still write to the disk.</p>
+<p>To keep only the hash, without the file name: <code>sha1sum &lt;disk&gt;.vdi | cut -d ' ' -f 1 &gt; signature.txt</code> (<code>cut</code> splits the line on spaces and keeps the 1st piece).</p>
 <h3 id="the-git-repository">The Git repository</h3>
-<p>The repository given for the project contains only what the subject asks for: <code>signature.txt</code> at the root (the hash alone, no file name) and the README. Large files like the <code>.vdi</code> never go into Git: it is built for text history, not multi-gigabyte binaries, and the school's repositories refuse them.</p>
+<p>The repository given on the intra (on the school's Git server, <strong>vogsphere</strong>) contains only what the subject asks for: <code>signature.txt</code> at the root (the hash alone, no file name) and <code>README.md</code>. Large files like the <code>.vdi</code> never go into Git: it is built for text history, not multi-gigabyte binaries.</p>
+<p>vogsphere is reached over <strong>SSH</strong>, with a key pair, like the VM but the other way round:</p>
+<ul>
+<li><code>ssh-keygen -t ed25519</code> creates <code>~/.ssh/id_ed25519</code> (private, stays on the PC) and <code>id_ed25519.pub</code> (public).</li>
+<li>The <strong>public</strong> key goes on the intra: profile → Settings → SSH keys. Only <strong>one</strong> key is allowed: delete the old one first.</li>
+<li>The first connection asks to trust the server's fingerprint (<code>yes</code>), and saves it in <code>~/.ssh/known_hosts</code>.</li>
+<li><code>Permission denied (publickey)</code> means the intra does not know the key of this PC. A session reset deletes <code>~/.ssh</code>, so the key must be created and added again.</li>
+</ul>
 <h3 id="before-handing-in">Before handing in</h3>
 <ul>
-<li>Every mandatory point checked one last time on the original VM.</li>
+<li>Every mandatory and bonus point checked one last time, after a reboot.</li>
 <li>The VM shut down cleanly with <code>sudo poweroff</code>.</li>
-<li>No snapshot left on the original (or the hash taken on the right file).</li>
-<li>A clone made for practice, and only the clone booted afterwards.</li>
+<li>No snapshot on the original VM, a single <code>.vdi</code> in its folder.</li>
 <li><code>signature.txt</code> and the README committed and pushed.</li>
 </ul>
+<h3 id="on-defense-day">On defense day</h3>
+<ol>
+<li>Same computer: the VM lives in <code>/goinfre</code>, a folder <strong>local</strong> to that computer, which can be cleaned.</li>
+<li>The VM is still <strong>powered off</strong>. The evaluator clones my repository and reads <code>signature.txt</code>.</li>
+<li>They compute <code>sha1sum</code> of my <code>.vdi</code> and compare. Different = the project fails.</li>
+<li>Only then I boot the VM (or a <strong>clone</strong>, if I have several evaluations, so the original keeps its hash).</li>
+</ol>
 <h3 id="checking-it">Checking it</h3>
-<pre><code>sha1sum &lt;disk&gt;.vdi        # compare with signature.txt, character by character
+<pre><code>sha1sum Born2BeRoot_Rocky.vdi    # compare with signature.txt, character by character
 cat signature.txt
-git log --oneline -1      # the submitted commit
+git log --oneline                # the submitted commits
 </code></pre>
 <p>If the two fingerprints match, the machine evaluated is byte for byte the machine handed in.</p></article></div>
-<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#what-is-handed-in-fr">Ce qui est rendu</a><a href="#hash-functions-fr">Les fonctions de hachage</a><a href="#why-the-signature-changes-fr">Pourquoi la signature change</a><a href="#snapshots-and-clones-fr">Snapshots et clones</a><a href="#the-readme-fr">Le README</a><a href="#computing-the-fingerprint-fr">Calculer l'empreinte</a><a href="#the-git-repository-fr">Le dépôt Git</a><a href="#before-handing-in-fr">Avant de rendre</a><a href="#checking-it-fr">Vérification</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="what-is-handed-in-fr">Ce qui est rendu</h3>
-<p>La machine virtuelle elle-même (plusieurs Go) n'est pas rendue. Le dépôt Git ne contient qu'un fichier <strong><code>signature.txt</code></strong> avec le <strong>hachage SHA-1</strong> du disque <code>.vdi</code>, et un <strong>README.md</strong>. Le jour de la soutenance, l'évaluateur calcule le hachage de mon <code>.vdi</code> et compare : s'ils diffèrent, la machine a changé depuis le rendu.</p>
-<h3 id="hash-functions-fr">Les fonctions de hachage</h3>
-<p>Une fonction de hachage transforme des données de n'importe quelle taille (ici 20 Go) en une <strong>empreinte</strong> de taille fixe : SHA-1 produit 160 bits, écrits sous forme de 40 caractères hexadécimaux.</p>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#ce-qu-on-rend">Ce qu&#x27;on rend</a><a href="#les-fonctions-de-hachage">Les fonctions de hachage</a><a href="#pourquoi-la-signature-change">Pourquoi la signature change</a><a href="#snapshots-et-clones">Snapshots et clones</a><a href="#le-readme">Le README</a><a href="#calculer-l-empreinte">Calculer l&#x27;empreinte</a><a href="#le-d-p-t-git">Le dépôt Git</a><a href="#avant-de-rendre">Avant de rendre</a><a href="#le-jour-de-la-d-fense">Le jour de la défense</a><a href="#v-rifier">Vérifier</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="ce-qu-on-rend">Ce qu'on rend</h3>
+<p>La machine virtuelle elle-même (plusieurs Go) n'est pas rendue. Le dépôt Git contient seulement un fichier <strong><code>signature.txt</code></strong> avec l'<strong>empreinte SHA-1</strong> du disque <code>.vdi</code>, et un <strong>README.md</strong>. Le jour de la défense, le correcteur calcule l'empreinte de mon <code>.vdi</code> et compare : si elles sont différentes, la machine a changé depuis le rendu.</p>
+<h3 id="les-fonctions-de-hachage">Les fonctions de hachage</h3>
+<p>Une fonction de hachage transforme des données de n'importe quelle taille (ici un fichier de 2,6 Go pour un disque de 20 Go) en une <strong>empreinte</strong> de taille fixe : SHA-1 donne 160 bits, écrits en 40 caractères hexadécimaux.</p>
 <ul>
 <li><strong>Déterministe</strong> : le même fichier donne toujours la même empreinte.</li>
 <li><strong>Effet avalanche</strong> : changer un seul bit change toute l'empreinte.</li>
 <li><strong>À sens unique</strong> : on ne peut pas reconstruire le fichier à partir de l'empreinte.</li>
 <li><strong>Résistante aux collisions</strong> : il est très difficile de trouver deux fichiers avec la même empreinte.</li>
 </ul>
-<p>C'est pourquoi une empreinte prouve l'<strong>intégrité</strong> : même empreinte, même fichier jusqu'au dernier octet. SHA-1 est considéré comme cassé pour la sécurité depuis 2017 (la collision « SHAttered » de Google) et on préfère aujourd'hui SHA-256, mais il suffit encore pour détecter un changement accidentel. À proprement parler, cette « signature » est une somme de contrôle : une vraie signature numérique utilise une clé privée.</p>
-<h3 id="why-the-signature-changes-fr">Pourquoi la signature change</h3>
-<p>Démarrer la VM, même juste pour se connecter, écrit sur le disque : journaux, heure du dernier démarrage, tâche de monitoring, journal du système de fichiers. Le <code>.vdi</code> change, donc son hachage change. Une fois la signature calculée, il ne faut plus jamais redémarrer la VM d'origine.</p>
-<h3 id="snapshots-and-clones-fr">Snapshots et clones</h3>
+<p>C'est pour ça qu'une empreinte prouve l'<strong>intégrité</strong> : même empreinte, même fichier, au dernier octet près. SHA-1 est considéré comme cassé pour la sécurité depuis 2017 (la collision « SHAttered » de Google), et on préfère SHA-256 aujourd'hui, mais il suffit pour détecter un changement. Au sens strict, cette « signature » est une somme de contrôle : une vraie signature numérique utilise une clé privée.</p>
+<h3 id="pourquoi-la-signature-change">Pourquoi la signature change</h3>
+<p>Démarrer la VM, même juste pour se connecter, écrit sur le disque : les logs, l'heure du dernier démarrage, la tâche de monitoring, le journal du système de fichiers. Le <code>.vdi</code> change, donc son empreinte aussi. Une fois la signature calculée, la VM d'origine ne doit plus jamais être démarrée.</p>
+<h3 id="snapshots-et-clones">Snapshots et clones</h3>
 <ul>
-<li>Un <strong>snapshot</strong> fige la VM : VirtualBox arrête d'écrire dans le <code>.vdi</code> d'origine et envoie les nouvelles écritures dans un fichier de différences séparé. Supprimer un snapshot refusionne ces écritures, ce qui change le hachage.</li>
-<li>Un <strong>clone</strong> est une copie complète de la VM. S'entraîner sur un clone est le moyen le plus simple de garder l'original intact.</li>
+<li>Un <strong>snapshot</strong> fige la VM : VirtualBox n'écrit plus dans le <code>.vdi</code> d'origine et envoie les nouvelles écritures dans un fichier à part. Supprimer un snapshot fusionne ces écritures dans le disque, ce qui change l'empreinte. Le sujet interdit les snapshots.</li>
+<li>Un <strong>clone</strong> est une copie complète de la VM. Démarrer un clone est la façon la plus simple de garder l'original intact.</li>
 </ul>
-<p>L'ordre sûr : tout terminer et tout vérifier → éteindre proprement → cloner pour s'entraîner → hacher le <code>.vdi</code> <strong>d'origine</strong> → commiter <code>signature.txt</code> → ne jamais démarrer l'original avant la soutenance.</p>
-<h3 id="the-readme-fr">Le README</h3>
-<p>Le sujet exige un README qui permet à n'importe qui de comprendre rapidement le projet : une première ligne en italique qui crédite l'auteur, une <strong>Description</strong>, des <strong>Instructions</strong>, des <strong>Ressources</strong> (y compris la façon dont l'IA a été utilisée), et une description du projet qui explique le choix du système d'exploitation, les choix de conception (partitionnement, politiques de sécurité, gestion des utilisateurs, services) et quatre comparaisons : Debian vs Rocky, AppArmor vs SELinux, UFW vs firewalld, VirtualBox vs UTM.</p>
-<h3 id="computing-the-fingerprint-fr">Calculer l'empreinte</h3>
-<p>La commande dépend du système hôte, mais le résultat est le même, 40 caractères :</p>
+<p>L'ordre sûr : tout finir et tout vérifier → éteindre proprement → calculer l'empreinte du <code>.vdi</code> <strong>d'origine</strong> → commit de <code>signature.txt</code> → ne plus jamais démarrer l'original avant la défense (seulement un clone).</p>
+<h3 id="le-readme">Le README</h3>
+<p>Le sujet demande un <code>README.md</code> à la racine du dépôt, à côté de <code>signature.txt</code>. Il permet à n'importe qui de comprendre vite le projet :</p>
 <table>
 <thead>
 <tr>
-<th>Hôte</th>
+<th>Partie</th>
+<th>Contenu</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>première ligne</td>
+<td>en italique : <em>This project has been created as part of the 42 curriculum by haait-ba.</em></td>
+</tr>
+<tr>
+<td><strong>Description</strong></td>
+<td>le but du projet et un court résumé</td>
+</tr>
+<tr>
+<td><strong>Instructions</strong></td>
+<td>comment vérifier la signature, lancer la VM et s'y connecter (redirections de port)</td>
+</tr>
+<tr>
+<td><strong>Resources</strong></td>
+<td>la documentation utilisée, et <strong>comment l'IA a été utilisée</strong> (pour quelles tâches)</td>
+</tr>
+<tr>
+<td><strong>Project description</strong></td>
+<td>le choix du système (avantages et inconvénients), les choix de conception (partitions, politiques de sécurité, gestion des utilisateurs, services) et quatre comparaisons : Debian / Rocky, AppArmor / SELinux, UFW / firewalld, VirtualBox / UTM</td>
+</tr>
+</tbody>
+</table>
+<p>Le README peut être ajouté ou corrigé après la signature : il est dans Git, pas dans la VM, donc l'empreinte ne change pas.</p>
+<h3 id="calculer-l-empreinte">Calculer l'empreinte</h3>
+<p>La commande dépend du système de l'ordinateur, mais le résultat est les mêmes 40 caractères :</p>
+<table>
+<thead>
+<tr>
+<th>Ordinateur</th>
 <th>Commande</th>
 </tr>
 </thead>
@@ -113,21 +189,131 @@ git log --oneline -1      # the submitted commit
 </tr>
 </tbody>
 </table>
-<p>Lire 20 Go prend un moment : tout le fichier est lu une fois, bloc par bloc. La VM doit être <strong>éteinte</strong> (pas en pause ni sauvegardée) pendant le calcul, sinon VirtualBox peut encore écrire sur le disque.</p>
-<h3 id="the-git-repository-fr">Le dépôt Git</h3>
-<p>Le dépôt fourni pour le projet ne contient que ce que le sujet demande : <code>signature.txt</code> à la racine (le hachage seul, sans nom de fichier) et le README. Les gros fichiers comme le <code>.vdi</code> ne vont jamais dans Git : il est fait pour l'historique de texte, pas pour des binaires de plusieurs gigaoctets, et les dépôts de l'école les refusent.</p>
-<h3 id="before-handing-in-fr">Avant de rendre</h3>
+<p>Lire quelques Go prend un peu de temps : tout le fichier est lu une fois, bloc par bloc. La VM doit être <strong>éteinte</strong> (pas en pause, ni en état enregistré) pendant le calcul, sinon VirtualBox peut encore écrire sur le disque.</p>
+<p>Pour ne garder que l'empreinte, sans le nom du fichier : <code>sha1sum &lt;disque&gt;.vdi | cut -d ' ' -f 1 &gt; signature.txt</code> (<code>cut</code> coupe la ligne aux espaces et garde le 1er morceau).</p>
+<h3 id="le-d-p-t-git">Le dépôt Git</h3>
+<p>Le dépôt donné sur l'intra (sur le serveur Git de l'école, <strong>vogsphere</strong>) contient seulement ce que demande le sujet : <code>signature.txt</code> à la racine (l'empreinte seule, sans nom de fichier) et <code>README.md</code>. Les gros fichiers comme le <code>.vdi</code> ne vont jamais dans Git : il est fait pour l'historique de fichiers texte, pas pour des fichiers binaires de plusieurs Go.</p>
+<p>On se connecte à vogsphere en <strong>SSH</strong>, avec une paire de clés, comme pour la VM mais dans l'autre sens :</p>
 <ul>
-<li>Chaque point obligatoire vérifié une dernière fois sur la VM d'origine.</li>
+<li><code>ssh-keygen -t ed25519</code> crée <code>~/.ssh/id_ed25519</code> (privée, reste sur le PC) et <code>id_ed25519.pub</code> (publique).</li>
+<li>La clé <strong>publique</strong> va sur l'intra : profil → Settings → SSH keys. Une <strong>seule</strong> clé est autorisée : il faut d'abord supprimer l'ancienne.</li>
+<li>La première connexion demande de faire confiance à l'empreinte du serveur (<code>yes</code>), puis l'enregistre dans <code>~/.ssh/known_hosts</code>.</li>
+<li><code>Permission denied (publickey)</code> veut dire que l'intra ne connaît pas la clé de ce PC. Une réinitialisation de session efface <code>~/.ssh</code> : il faut alors recréer la clé et la rajouter.</li>
+</ul>
+<h3 id="avant-de-rendre">Avant de rendre</h3>
+<ul>
+<li>Tous les points du mandatory et des bonus vérifiés une dernière fois, après un redémarrage.</li>
 <li>La VM éteinte proprement avec <code>sudo poweroff</code>.</li>
-<li>Aucun snapshot restant sur l'original (ou le hachage pris sur le bon fichier).</li>
-<li>Un clone fait pour s'entraîner, et seul le clone démarré ensuite.</li>
+<li>Aucun snapshot sur la VM d'origine, un seul <code>.vdi</code> dans son dossier.</li>
 <li><code>signature.txt</code> et le README commités et poussés.</li>
 </ul>
-<h3 id="checking-it-fr">Vérification</h3>
-<pre><code>sha1sum &lt;disque&gt;.vdi      # comparer avec signature.txt, caractère par caractère
+<h3 id="le-jour-de-la-d-fense">Le jour de la défense</h3>
+<ol>
+<li>Même ordinateur : la VM est dans <code>/goinfre</code>, un dossier <strong>local</strong> à cet ordinateur, qui peut être vidé.</li>
+<li>La VM est toujours <strong>éteinte</strong>. Le correcteur clone mon dépôt et lit <code>signature.txt</code>.</li>
+<li>Il calcule <code>sha1sum</code> de mon <code>.vdi</code> et compare. Différent = projet raté.</li>
+<li>Seulement ensuite, je démarre la VM (ou un <strong>clone</strong>, si j'ai plusieurs corrections, pour que l'original garde la même empreinte).</li>
+</ol>
+<h3 id="v-rifier">Vérifier</h3>
+<pre><code>sha1sum Born2BeRoot_Rocky.vdi    # comparer avec signature.txt, caractère par caractère
 cat signature.txt
-git log --oneline -1      # le commit rendu
+git log --oneline                # les commits rendus
 </code></pre>
-<p>Si les deux empreintes correspondent, la machine évaluée est, octet pour octet, la machine rendue.</p></article></div>
-<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/08-submission-1.png" alt="sha1sum &lt;disk&gt;.vdi"> --><div class="slot">Screenshot 1<small>images/08-submission-1.png</small></div><figcaption><code>sha1sum &lt;disk&gt;.vdi</code> · compare with signature.txt, character by character</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/08-submission-2.png" alt="cat signature.txt"> --><div class="slot">Screenshot 2<small>images/08-submission-2.png</small></div><figcaption><code>cat signature.txt</code></figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/08-submission-3.png" alt="git log --oneline -1"> --><div class="slot">Screenshot 3<small>images/08-submission-3.png</small></div><figcaption><code>git log --oneline -1</code> · the submitted commit</figcaption></figure></div></section><div class="pn"><a href="07-monitoring.html"><small>← Previous</small>Monitoring</a><a class="r" href="b1-partitions.html"><small>Next →</small>Partitions</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
+<p>Si les deux empreintes sont identiques, la machine corrigée est, octet par octet, la machine rendue.</p></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div data-l="en"><div class="call tip"><b>💡 On 20/12, on the school computer.</b> First a last check inside the VM, then everything else in the PC's terminal: the VM stays powered off.</div>
+<h3 class="ph3" id="p8-check">1. Last check</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code># in the VM, after a reboot
+lsblk
+systemctl is-enabled lighttpd php-fpm mariadb fail2ban sshd firewalld crond
+systemctl is-active lighttpd php-fpm mariadb fail2ban sshd firewalld crond
+sudo firewall-cmd --list-all
+getenforce
+sudo ss -tlnp
+ls /var/www/lighttpd/hello.php
+sudo crontab -l
+hostname</code></pre><ul><li><code>is-enabled / is-active</code> each service starts at boot and is running</li><li><code>ss -tlnp</code> only the expected ports</li><li><code>hello.php</code> the test file must be gone</li></ul></div>
+<figure class="step"><a href="../images/submission/01-verification-finale.jpg" target="_blank"><img src="../images/submission/01-verification-finale.jpg" alt="Everything comes back on its own" loading="lazy"></a><figcaption><b class="st">Everything comes back on its own</b><p>The 7 services <code>enabled</code> and <code>active</code>. Firewall: <code>4242/tcp 80/tcp</code>, no rich rule. <code>Enforcing</code>. Ports: 4242 (sshd), 80 (lighttpd), <code>127.0.0.1:3306</code> (mariadb). <code>hello.php</code> deleted, cron every 10 minutes, hostname <code>haait-ba42</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/submission/02-lsblk.jpg" target="_blank"><img src="../images/submission/02-lsblk.jpg" alt="The bonus partitions" loading="lazy"></a><figcaption><b class="st">The bonus partitions</b><p><code>sda3</code> encrypted with LUKS (<code>crypt</code>), holding the 7 LVM volumes of the subject. <code>/boot</code> apart, not encrypted.</p></figcaption></figure>
+<h3 class="ph3" id="p8-sign">2. Power off and sign</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>sudo poweroff                     # in the VM
+# on the PC
+cd /goinfre/haait-ba/Born2BeRoot_Rocky
+ls -lh
+sha1sum *.vdi
+sha1sum *.vdi | cut -d &#x27; &#x27; -f 1 &gt; ~/signature.txt</code></pre><ul><li><code>poweroff</code> clean shutdown, not &quot;save state&quot;</li><li><code>ls -lh</code> a single .vdi, no snapshot</li><li><code>cut -d &#x27; &#x27; -f 1</code> keeps only the hash</li></ul></div>
+<figure class="step"><a href="../images/submission/03-signature.jpg" target="_blank"><img src="../images/submission/03-signature.jpg" alt="The disk fingerprint" loading="lazy"></a><figcaption><b class="st">The disk fingerprint</b><p>A single 2.6 GB <code>Born2BeRoot_Rocky.vdi</code> (dynamically allocated 20 GB disk). <code>.vbox-prev</code> is a backup of the VirtualBox config, not a disk. Fingerprint: <code>10d3606dc4f01705e3f0edd7c1ec01a8458db9fe</code>.</p></figcaption></figure>
+<h3 class="ph3" id="p8-key">3. The SSH key for vogsphere</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>git clone git@vogsphere-v2-bg.1337.ma:vogsphere/intra-uuid-...-haait-ba Born2BeRoot
+ls ~/.ssh
+ssh-keygen -t ed25519
+cat ~/.ssh/id_ed25519.pub
+# intra: profile → Settings → SSH keys</code></pre><ul><li><code>Permission denied (publickey)</code> the intra does not know this PC&#x27;s key</li><li><code>ssh-keygen</code> creates the key pair (Enter 3 times)</li><li><code>id_ed25519.pub</code> the public key, pasted on the intra</li></ul></div>
+<figure class="step"><a href="../images/submission/04-cle-refusee.jpg" target="_blank"><img src="../images/submission/04-cle-refusee.jpg" alt="Refused" loading="lazy"></a><figcaption><b class="st">Refused</b><p>First contact with vogsphere: <code>yes</code> to trust the server, then <code>Permission denied (publickey)</code>. I had reset my session: <code>~/.ssh</code> no longer holds a key.</p></figcaption></figure>
+<figure class="step"><a href="../images/submission/05-ssh-keygen.jpg" target="_blank"><img src="../images/submission/05-ssh-keygen.jpg" alt="A new key" loading="lazy"></a><figcaption><b class="st">A new key</b><p>The key pair is created. The <code>ssh-ed25519 AAAA...</code> line is the public key.</p></figcaption></figure>
+<figure class="step"><a href="../images/submission/06-cle-intra.jpg" target="_blank"><img src="../images/submission/06-cle-intra.jpg" alt="On the intra" loading="lazy"></a><figcaption><b class="st">On the intra</b><p>"You can't add more than one SSH key": the old key had to be deleted before adding the new one.</p></figcaption></figure>
+<h3 class="ph3" id="p8-push">4. Handing in</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>cd ~
+git clone git@vogsphere-v2-bg.1337.ma:vogsphere/intra-uuid-...-haait-ba Born2BeRoot
+cd Born2BeRoot
+cp ~/signature.txt .
+cat signature.txt
+git add signature.txt
+git commit -m &quot;Born2beroot signature&quot;
+git push
+git status
+# same again for README.md</code></pre><ul><li><code>empty repository</code> expected: nothing handed in yet</li><li><code>git status</code> up to date with &#x27;origin/master&#x27;: everything is sent</li></ul></div>
+<figure class="step"><a href="../images/submission/07-push.jpg" target="_blank"><img src="../images/submission/07-push.jpg" alt="On vogsphere" loading="lazy"></a><figcaption><b class="st">On vogsphere</b><p>The clone works with the new key. <code>[new branch] master -&gt; master</code>: commit <code>ed40275</code> is on the school's server.</p></figcaption></figure>
+<h3 class="ph3" id="p8-verify">5. Checking like the evaluator</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>git clone git@vogsphere-v2-bg.1337.ma:vogsphere/intra-uuid-...-haait-ba seee
+cat seee/signature.txt
+cd /goinfre/haait-ba/Born2BeRoot_Rocky
+sha1sum Born2BeRoot_Rocky.vdi</code></pre><ul><li><code>sha1sum</code> reads the disk without changing it: it can be run as often as needed</li></ul></div>
+<figure class="step"><a href="../images/submission/08-verification.jpg" target="_blank"><img src="../images/submission/08-verification.jpg" alt="Identical" loading="lazy"></a><figcaption><b class="st">Identical</b><p>The re-cloned repository and the disk give the same fingerprint: <code>10d3606d...db9fe</code>. That is exactly what the evaluator will do, before I boot the VM.</p></figcaption></figure></div><div data-l="fr"><div class="call tip"><b>💡 Le 20/12, sur le poste de l'école.</b> D'abord une dernière vérification dans la VM, puis tout le reste dans le terminal du PC : la VM reste éteinte.</div>
+<h3 class="ph3" id="p8-check-fr">1. Dernière vérification</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code># dans la VM, après un redémarrage
+lsblk
+systemctl is-enabled lighttpd php-fpm mariadb fail2ban sshd firewalld crond
+systemctl is-active lighttpd php-fpm mariadb fail2ban sshd firewalld crond
+sudo firewall-cmd --list-all
+getenforce
+sudo ss -tlnp
+ls /var/www/lighttpd/hello.php
+sudo crontab -l
+hostname</code></pre><ul><li><code>is-enabled / is-active</code> chaque service démarre au boot et tourne</li><li><code>ss -tlnp</code> seulement les ports voulus</li><li><code>hello.php</code> le fichier de test doit avoir disparu</li></ul></div>
+<figure class="step"><a href="../images/submission/01-verification-finale.jpg" target="_blank"><img src="../images/submission/01-verification-finale.jpg" alt="Tout redémarre tout seul" loading="lazy"></a><figcaption><b class="st">Tout redémarre tout seul</b><p>Les 7 services <code>enabled</code> et <code>active</code>. Pare-feu : <code>4242/tcp 80/tcp</code>, aucune rich rule. <code>Enforcing</code>. Ports : 4242 (sshd), 80 (lighttpd), <code>127.0.0.1:3306</code> (mariadb). <code>hello.php</code> supprimé, cron toutes les 10 minutes, hostname <code>haait-ba42</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/submission/02-lsblk.jpg" target="_blank"><img src="../images/submission/02-lsblk.jpg" alt="Les partitions du bonus" loading="lazy"></a><figcaption><b class="st">Les partitions du bonus</b><p><code>sda3</code> chiffrée en LUKS (<code>crypt</code>), avec les 7 volumes LVM du sujet. <code>/boot</code> à part, non chiffré.</p></figcaption></figure>
+<h3 class="ph3" id="p8-sign-fr">2. Éteindre et signer</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>sudo poweroff                     # dans la VM
+# sur le PC
+cd /goinfre/haait-ba/Born2BeRoot_Rocky
+ls -lh
+sha1sum *.vdi
+sha1sum *.vdi | cut -d &#x27; &#x27; -f 1 &gt; ~/signature.txt</code></pre><ul><li><code>poweroff</code> arrêt propre, pas « enregistrer l&#x27;état »</li><li><code>ls -lh</code> un seul .vdi, pas de snapshot</li><li><code>cut -d &#x27; &#x27; -f 1</code> garde seulement l&#x27;empreinte</li></ul></div>
+<figure class="step"><a href="../images/submission/03-signature.jpg" target="_blank"><img src="../images/submission/03-signature.jpg" alt="L&#x27;empreinte du disque" loading="lazy"></a><figcaption><b class="st">L&#x27;empreinte du disque</b><p>Un seul <code>Born2BeRoot_Rocky.vdi</code> de 2,6 Go (disque de 20 Go alloué dynamiquement). <code>.vbox-prev</code> est une sauvegarde de la config de VirtualBox, pas un disque. Empreinte : <code>10d3606dc4f01705e3f0edd7c1ec01a8458db9fe</code>.</p></figcaption></figure>
+<h3 class="ph3" id="p8-key-fr">3. La clé SSH pour vogsphere</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>git clone git@vogsphere-v2-bg.1337.ma:vogsphere/intra-uuid-...-haait-ba Born2BeRoot
+ls ~/.ssh
+ssh-keygen -t ed25519
+cat ~/.ssh/id_ed25519.pub
+# intra : profil → Settings → SSH keys</code></pre><ul><li><code>Permission denied (publickey)</code> l&#x27;intra ne connaît pas la clé de ce PC</li><li><code>ssh-keygen</code> crée la paire de clés (Entrée 3 fois)</li><li><code>id_ed25519.pub</code> la clé publique, à coller sur l&#x27;intra</li></ul></div>
+<figure class="step"><a href="../images/submission/04-cle-refusee.jpg" target="_blank"><img src="../images/submission/04-cle-refusee.jpg" alt="Refusée" loading="lazy"></a><figcaption><b class="st">Refusée</b><p>Premier contact avec vogsphere : <code>yes</code> pour faire confiance au serveur, puis <code>Permission denied (publickey)</code>. J'avais réinitialisé ma session : <code>~/.ssh</code> ne contient plus de clé.</p></figcaption></figure>
+<figure class="step"><a href="../images/submission/05-ssh-keygen.jpg" target="_blank"><img src="../images/submission/05-ssh-keygen.jpg" alt="Une nouvelle clé" loading="lazy"></a><figcaption><b class="st">Une nouvelle clé</b><p>La paire de clés est créée. La ligne <code>ssh-ed25519 AAAA...</code> est la clé publique.</p></figcaption></figure>
+<figure class="step"><a href="../images/submission/06-cle-intra.jpg" target="_blank"><img src="../images/submission/06-cle-intra.jpg" alt="Sur l&#x27;intra" loading="lazy"></a><figcaption><b class="st">Sur l&#x27;intra</b><p>« You can't add more than one SSH key » : il a fallu supprimer l'ancienne clé avant d'ajouter la nouvelle.</p></figcaption></figure>
+<h3 class="ph3" id="p8-push-fr">4. Rendre</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>cd ~
+git clone git@vogsphere-v2-bg.1337.ma:vogsphere/intra-uuid-...-haait-ba Born2BeRoot
+cd Born2BeRoot
+cp ~/signature.txt .
+cat signature.txt
+git add signature.txt
+git commit -m &quot;Born2beroot signature&quot;
+git push
+git status
+# même chose ensuite pour README.md</code></pre><ul><li><code>empty repository</code> normal : rien n&#x27;a encore été rendu</li><li><code>git status</code> up to date with &#x27;origin/master&#x27; : tout est envoyé</li></ul></div>
+<figure class="step"><a href="../images/submission/07-push.jpg" target="_blank"><img src="../images/submission/07-push.jpg" alt="Sur vogsphere" loading="lazy"></a><figcaption><b class="st">Sur vogsphere</b><p>Le clone marche avec la nouvelle clé. <code>[new branch] master -&gt; master</code> : le commit <code>ed40275</code> est sur le serveur de l'école.</p></figcaption></figure>
+<h3 class="ph3" id="p8-verify-fr">5. Vérifier comme le correcteur</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>git clone git@vogsphere-v2-bg.1337.ma:vogsphere/intra-uuid-...-haait-ba seee
+cat seee/signature.txt
+cd /goinfre/haait-ba/Born2BeRoot_Rocky
+sha1sum Born2BeRoot_Rocky.vdi</code></pre><ul><li><code>sha1sum</code> lit le disque sans le modifier : on peut le refaire autant qu&#x27;on veut</li></ul></div>
+<figure class="step"><a href="../images/submission/08-verification.jpg" target="_blank"><img src="../images/submission/08-verification.jpg" alt="Identiques" loading="lazy"></a><figcaption><b class="st">Identiques</b><p>Le dépôt recloné et le disque donnent la même empreinte : <code>10d3606d...db9fe</code>. C'est exactement ce que fera le correcteur, avant que je démarre la VM.</p></figcaption></figure></div></section><div class="pn"><a href="07-monitoring.html"><small>← Previous</small>Monitoring</a><a class="r" href="b1-partitions.html"><small>Next →</small>Partitions</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
