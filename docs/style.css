@@ -108,3 +108,15 @@ html[lang="fr"] [data-l="en"],html:not([lang="fr"]) [data-l="fr"]{display:none}
 @media(max-width:600px){.welcome{padding:22px 20px}}
 @media(prefers-reduced-motion:reduce){.welcome,.welcome-overlay{animation:none}}
 .article img{display:block;max-width:100%;height:auto;margin:14px auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+
+.eyebrow.rh{display:inline-flex;align-items:center;gap:7px;margin-left:10px;color:#b91c1c;background:#fee2e2;box-shadow:inset 0 0 0 1px #fecaca}
+.rhel{position:relative;margin:-6px 0 26px;padding:14px 18px 14px 22px;background:var(--card);border:1px solid var(--line);border-radius:12px;font-size:16px;line-height:1.6;color:var(--text);overflow:hidden}
+.rhel:before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:linear-gradient(#ef4444,#b91c1c)}
+.rhel b{color:#b91c1c}
+@media(max-width:600px){.eyebrow.rh{margin-left:0}}
+.hero .eyebrow{vertical-align:middle}
+.top{display:flex;align-items:center;gap:18px;margin-bottom:22px}.top .eyebrow{margin-bottom:0}
+.tags{display:flex;flex-wrap:wrap;gap:10px}.tags .eyebrow.rh{margin-left:0}
+.sec{flex:none;width:76px;height:76px;border-radius:20px;display:flex;align-items:center;justify-content:center;color:#fff;background:linear-gradient(135deg,#ef4444,#991b1b);box-shadow:0 16px 34px -12px rgba(185,28,28,.6),inset 0 1px 0 rgba(255,255,255,.25)}.sec svg{width:42px;height:42px}
+@media(max-width:600px){.sec{width:58px;height:58px;border-radius:16px}.sec svg{width:32px;height:32px}}
+.top .eyebrow{font-size:13.5px;padding:5px 11px}.top{gap:16px}.tags{gap:8px}
