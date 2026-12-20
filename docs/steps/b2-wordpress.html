@@ -5,51 +5,504 @@
 <nav><a href="../index.html#mandatory">Mandatory</a><a href="../index.html#bonus">Bonus</a><a href="../index.html#architecture">Architecture</a><a href="../tips.html">Survival kit</a><a href="https://itshaname.github.io/">← Cyberia</a><button class="lang" type="button" aria-label="Passer en français">FR</button><a class="btn" href="https://github.com/ItsHaname">GitHub</a></nav></div></header><main class="wrap page" style="--c:#475569">
 <a class="back" href="../index.html#bonus">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div><div><div class="lbl">Bonus 2</div><h1>WordPress</h1></div></div>
-<p class="lead">A WordPress site on lighttpd, PHP-FPM and MariaDB.</p>
-<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#how-a-dynamic-website-works">How a dynamic website works</a><a href="#the-path-of-a-request">The path of a request</a><a href="#cgi-fastcgi-and-php-fpm">CGI, FastCGI and PHP-FPM</a><a href="#why-lighttpd-and-mariadb">Why lighttpd and MariaDB</a><a href="#selinux-and-the-web">SELinux and the web</a><a href="#services-and-ports">Services and ports</a><a href="#securing-the-database">Securing the database</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="how-a-dynamic-website-works">How a dynamic website works</h3>
-<p>When a browser opens a page, it sends an <strong>HTTP request</strong> (<code>GET /index.php</code>) and receives a <strong>response</strong>: a status code (<code>200 OK</code>, <code>404 Not Found</code>, <code>500 Internal Server Error</code>) and content. HTTP runs over TCP, port <strong>80</strong> (443 for HTTPS, encrypted with TLS).</p>
+<p class="lead">A WordPress site on lighttpd, PHP-FPM and MariaDB, built piece by piece along the path of a request.</p>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#what-the-subject-asks">What the subject asks</a><a href="#static-and-dynamic-websites">Static and dynamic websites</a><a href="#the-4-pieces">The 4 pieces</a><a href="#wordpress-is-the-code-mariadb-is-the-content">WordPress is the code, MariaDB is the content</a><a href="#lighttpd-the-web-server">lighttpd, the web server</a><a href="#lighttpd-or-apache">lighttpd or Apache?</a><a href="#the-path-of-a-request">The path of a request</a><a href="#the-method-follow-the-path-with-3-questions">The method: follow the path with 3 questions</a><a href="#work-order-6-pieces">Work order: 6 pieces</a><a href="#cgi-fastcgi-and-php-fpm">CGI, FastCGI and PHP-FPM</a><a href="#the-unix-socket-and-the-acl">The Unix socket and the ACL</a><a href="#mariadb">MariaDB</a><a href="#selinux-and-the-web">SELinux and the web</a><a href="#services-and-ports">Services and ports</a><a href="#opening-the-site-from-my-pc-nat-and-port-forwarding">Opening the site from my PC: NAT and port forwarding</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="what-the-subject-asks">What the subject asks</h3>
+<p>Set up a working <strong>WordPress</strong> site with these services: <strong>lighttpd</strong>, <strong>MariaDB</strong> and <strong>PHP</strong>. NGINX and Apache are forbidden.</p>
+<h3 id="static-and-dynamic-websites">Static and dynamic websites</h3>
+<ul>
+<li><strong>Frontend</strong>: what the browser displays (HTML, CSS, JS, images).</li>
+<li><strong>Backend</strong>: what runs hidden on the server: a program (PHP) and a database (MariaDB).</li>
+</ul>
+<p><img alt="Static site: the page is already there (diagram in French)" src="../images/bonus/schemas/site-statique.png" /></p>
+<p><img alt="Dynamic site: the page is built on every visit (diagram in French)" src="../images/bonus/schemas/site-dynamique.png" /></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Static site</th>
+<th>Dynamic site</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Contains</td>
+<td>ready-made <code>.html</code> files</td>
+<td>a program + a database</td>
+</tr>
+<tr>
+<td>The page</td>
+<td>already exists on disk</td>
+<td>is <strong>built on every visit</strong></td>
+</tr>
+<tr>
+<td>Backend</td>
+<td>no</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>To change the content</td>
+<td>edit the files by hand</td>
+<td>write to the database (e.g. the WordPress admin)</td>
+</tr>
+</tbody>
+</table>
+<p>A web server on its own can only <strong>send files</strong> (HTML, CSS, JS, images). It cannot run a program: a dynamic site needs PHP and a database.</p>
+<p><strong>WordPress example:</strong> when I publish a post, WordPress writes <strong>no</strong> <code>.html</code> file. It adds <strong>one row</strong> to the <code>wp_posts</code> table in MariaDB. For the next visitor, PHP reads that table and builds the page with the new post.</p>
+<p><strong>HTTP codes to know:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>200 OK</code></td>
+<td>it worked</td>
+</tr>
+<tr>
+<td><code>301</code> / <code>302</code></td>
+<td>redirect: "go to this address instead"</td>
+</tr>
+<tr>
+<td><code>403 Forbidden</code></td>
+<td>not allowed to read the file (Unix rights or SELinux)</td>
+</tr>
+<tr>
+<td><code>404 Not Found</code></td>
+<td>the file does not exist</td>
+</tr>
+<tr>
+<td><code>500</code></td>
+<td>the program (PHP) crashed</td>
+</tr>
+<tr>
+<td><code>502</code> / <code>503</code></td>
+<td>PHP-FPM is not answering</td>
+</tr>
+</tbody>
+</table>
+<h3 id="the-4-pieces">The 4 pieces</h3>
+<p><strong>Like a restaurant:</strong> lighttpd is the <strong>waiter</strong>, PHP-FPM the <strong>kitchen</strong>, WordPress the <strong>recipe</strong>, MariaDB the <strong>fridge</strong>. The waiter brings water himself (simple files); for a dish (a <code>.php</code> page) he passes the order to the kitchen, which follows the recipe with what it takes from the fridge.</p>
 <table>
 <thead>
 <tr>
 <th>Piece</th>
-<th>Role</th>
+<th>What it is</th>
+<th>What it does</th>
+<th>Where it lives</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><strong>lighttpd</strong></td>
-<td>web server: receives HTTP requests, serves static files (images, CSS) directly</td>
+<td>web server</td>
+<td>listens on port 80, sends simple files, passes on <code>.php</code></td>
+<td>service <code>lighttpd</code></td>
 </tr>
 <tr>
 <td><strong>PHP-FPM</strong></td>
-<td>runs the PHP code and produces the HTML page</td>
+<td>PHP runner</td>
+<td>runs the PHP code and returns HTML</td>
+<td>service <code>php-fpm</code></td>
 </tr>
 <tr>
 <td><strong>MariaDB</strong></td>
-<td>SQL database: posts, users, settings</td>
+<td>database</td>
+<td>keeps posts, users, settings</td>
+<td>service <code>mariadb</code>, data in <code>/var/lib/mysql</code></td>
 </tr>
 <tr>
 <td><strong>WordPress</strong></td>
-<td>the application (CMS), written in PHP</td>
+<td><code>.php</code> files</td>
+<td>the site's program</td>
+<td>folder <code>/var/www/lighttpd</code></td>
 </tr>
 </tbody>
 </table>
-<p>Together they form an <strong>LLMP</strong> stack (Linux, lighttpd, MariaDB, PHP), a cousin of the classic LAMP (Apache).</p>
-<h3 id="the-path-of-a-request">The path of a request</h3>
+<p>lighttpd, PHP-FPM and MariaDB are <strong>3 services</strong> running at the same time and talking to each other. WordPress is <strong>not</strong> a service: it is a folder of files that PHP runs. Together they form an <strong>LLMP</strong> stack (Linux, lighttpd, MariaDB, PHP), a cousin of the classic LAMP (Apache).</p>
+<h3 id="wordpress-is-the-code-mariadb-is-the-content">WordPress is the code, MariaDB is the content</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>WordPress</th>
+<th>MariaDB</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>What it is</td>
+<td><code>.php</code> files (the <strong>program</strong>)</td>
+<td>tables (the <strong>data</strong>)</td>
+</tr>
+<tr>
+<td>Where</td>
+<td><code>/var/www/lighttpd</code></td>
+<td><code>/var/lib/mysql</code>, database <code>wordpress</code></td>
+</tr>
+<tr>
+<td>Examples</td>
+<td><code>index.php</code>, <code>wp-login.php</code>, <code>wp-config.php</code>, <code>wp-content/</code></td>
+<td><code>wp_posts</code> (posts), <code>wp_users</code> (accounts), <code>wp_options</code> (settings)</td>
+</tr>
+<tr>
+<td>Used by</td>
+<td>PHP-FPM runs it</td>
+<td>WordPress queries it in SQL</td>
+</tr>
+</tbody>
+</table>
+<p><code>wp-config.php</code> links the two: it holds the database name, user and password WordPress uses to talk to MariaDB.</p>
+<h3 id="lighttpd-the-web-server">lighttpd, the web server</h3>
+<p>lighttpd does 5 things, in order:</p>
 <ol>
-<li>The browser asks the host on port 8080; VirtualBox forwards it to port 80 of the VM; firewalld lets HTTP through.</li>
-<li>lighttpd sees a <code>.php</code> file. It cannot run it, so it passes it to PHP-FPM through <strong>FastCGI</strong>.</li>
-<li>PHP-FPM runs WordPress, which queries MariaDB in <strong>SQL</strong>.</li>
-<li>MariaDB returns the data, PHP builds the HTML, lighttpd sends it back.</li>
+<li><strong>It listens on port 80</strong> and waits for a browser to connect.</li>
+<li><strong>It reads the HTTP request</strong>, for example <code>GET /wp-content/logo.png</code>.</li>
+<li><strong>It looks in its root folder</strong> (<code>server.document-root</code>): <code>/var/www/lighttpd</code> + <code>/wp-content/logo.png</code>.</li>
+<li><strong>It decides by file type</strong>:<ul>
+<li>simple file (<code>.png</code>, <code>.css</code>, <code>.js</code>, <code>.html</code>): it reads and sends it itself;</li>
+<li><code>.php</code> file: it cannot run it, so it passes it to PHP-FPM;</li>
+<li>file not found: it answers <code>404 Not Found</code>.</li>
+</ul>
+</li>
+<li><strong>It sends the response with a code</strong> (<code>200</code>, <code>404</code>, ...).</li>
 </ol>
+<p>Its settings are in <code>/etc/lighttpd/lighttpd.conf</code> (<code>server.port</code>, <code>server.document-root</code>). The <strong><code>mod_fastcgi</code></strong> module tells it to send <code>.php</code> files to PHP-FPM. Every visit is logged in <code>/var/log/lighttpd/access.log</code>. On Rocky it comes from <strong>EPEL</strong> (Extra Packages for Enterprise Linux).</p>
+<h3 id="lighttpd-or-apache">lighttpd or Apache?</h3>
+<p><img alt="Apache or lighttpd (diagram in French)" src="../images/bonus/schemas/apache-lighttpd.png" /></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Apache (classic mode)</th>
+<th>lighttpd</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Visitors</td>
+<td><strong>1 process or thread per connection</strong></td>
+<td><strong>1 single process</strong> for all connections</td>
+</tr>
+<tr>
+<td>How</td>
+<td>each worker waits on its connection (blocking)</td>
+<td>event loop (<code>epoll</code>): handles whatever is ready, never waits</td>
+</tr>
+<tr>
+<td>Idea</td>
+<td><strong>parallelism</strong>: several workers at once</td>
+<td><strong>concurrency</strong>: one worker juggling very fast</td>
+</tr>
+<tr>
+<td>Memory</td>
+<td>a lot when there are many visitors</td>
+<td>very little: ideal for a small VM</td>
+</tr>
+<tr>
+<td>PHP</td>
+<td>can run it inside the server (<code>mod_php</code>)</td>
+<td>never inside: always outside, through FastCGI</td>
+</tr>
+<tr>
+<td><code>.htaccess</code></td>
+<td>yes (per-folder settings)</td>
+<td>no: everything is in <code>/etc/lighttpd/</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Why lighttpd:</strong> the subject forbids Apache and NGINX, and lighttpd is lightweight. Since it cannot run PHP, it needs <strong>PHP-FPM</strong> beside it.</p>
+<h3 id="the-path-of-a-request">The path of a request</h3>
+<p><img alt="The path of a visit to WordPress (diagram in French)" src="../images/bonus/schemas/trajet-wordpress.png" /></p>
+<p><strong>How to read it:</strong> the 4 boxes are 4 programs. Time goes down: step 1 comes first. An arrow is a message from one program to another. A rectangle is a program working alone.</p>
+<p><strong>A. The request arrives (1 to 3)</strong></p>
+<ul>
+<li><strong>1.</strong> I type <code>http://localhost:8081</code> on my PC. VirtualBox port forwarding sends the request to <strong>port 80 of the VM</strong>, where lighttpd listens.</li>
+<li><strong>2.</strong> lighttpd sees <code>.php</code>: it is a program, not a ready page. It cannot run it.</li>
+<li><strong>3.</strong> It asks <strong>PHP-FPM</strong> to run <code>index.php</code>, with the <strong>FastCGI</strong> protocol, through the <strong>socket</strong> <code>/run/php-fpm/www.sock</code>.</li>
+</ul>
+<p><strong>B. The page is built (4 to 7)</strong></p>
+<ul>
+<li><strong>4.</strong> An <strong>already running</strong> PHP process starts WordPress, which first reads <code>wp-config.php</code> (database name, user, password).</li>
+<li><strong>5.</strong> WordPress asks <strong>MariaDB</strong> for the posts in <strong>SQL</strong> (<code>SELECT ... FROM wp_posts</code>), with <strong>its own</strong> database user.</li>
+<li><strong>6.</strong> MariaDB reads its files in <code>/var/lib/mysql</code> and returns the rows: titles, contents.</li>
+<li><strong>7.</strong> PHP <strong>builds the HTML page</strong> with that data.</li>
+</ul>
+<p><strong>C. The response goes back (8 to 10)</strong></p>
+<ul>
+<li><strong>8.</strong> PHP-FPM returns the HTML to lighttpd through the same socket.</li>
+<li><strong>9.</strong> lighttpd sends it to the browser with <code>200 OK</code>.</li>
+<li><strong>10.</strong> The browser shows the page.</li>
+</ul>
+<p>For <strong>simple files</strong> (images, CSS) there is nothing to build: lighttpd sends them directly, without PHP or MariaDB.</p>
+<h3 id="the-method-follow-the-path-with-3-questions">The method: follow the path with 3 questions</h3>
+<p>Every setting in this bonus answers one of these 3 questions, at each point of the path:</p>
+<ol>
+<li><strong>Can it get there?</strong> (a port, a forwarding rule, a firewall)</li>
+<li><strong>Who talks to whom, and through what?</strong> (a socket, a protocol, a file path)</li>
+<li><strong>Is it allowed?</strong> (a user, rights, SELinux)</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Point on the path</th>
+<th>1. Can it get there?</th>
+<th>2. Who talks to whom, through what?</th>
+<th>3. Is it allowed?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PC → VM</td>
+<td>VirtualBox forwarding 8081 → 80</td>
+<td>browser → VirtualBox → <code>10.0.2.15:80</code></td>
+<td></td>
+</tr>
+<tr>
+<td>VM entrance</td>
+<td>firewalld: <code>80/tcp</code> open</td>
+<td></td>
+<td>SELinux: port 80 is already <code>http_port_t</code></td>
+</tr>
+<tr>
+<td>lighttpd → PHP-FPM</td>
+<td><code>fastcgi.conf</code> enabled in <code>modules.conf</code></td>
+<td>FastCGI through <code>/run/php-fpm/www.sock</code></td>
+<td>socket ACL: <code>listen.acl_users</code> includes <code>lighttpd</code></td>
+</tr>
+<tr>
+<td>PHP-FPM → files</td>
+<td></td>
+<td><code>SCRIPT_FILENAME</code> = <code>/var/www/lighttpd/...</code></td>
+<td>owner <code>lighttpd</code>, labels <code>httpd_sys_content_t</code> / <code>httpd_sys_rw_content_t</code></td>
+</tr>
+<tr>
+<td>WordPress → MariaDB</td>
+<td><code>bind-address=127.0.0.1</code></td>
+<td>SQL through the socket <code>/var/lib/mysql/mysql.sock</code> (<code>DB_HOST</code> = <code>localhost</code>)</td>
+<td>user <code>wpuser@localhost</code>, rights only on <code>wordpress.*</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>When something fails, I follow the path in order:</strong></p>
+<table>
+<thead>
+<tr>
+<th>What I see</th>
+<th>Where to look</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the browser cannot connect</td>
+<td>VirtualBox forwarding, firewalld, <code>systemctl status lighttpd</code></td>
+</tr>
+<tr>
+<td>"Secure Connection Failed" / SSL</td>
+<td>I typed <code>https://</code>: the site is on <code>http://</code></td>
+</tr>
+<tr>
+<td>the "LIGHTTPD fly light" page instead of WordPress</td>
+<td>default files still there, or browser cache (private window)</td>
+</tr>
+<tr>
+<td>the PHP code shows as plain text</td>
+<td><code>fastcgi.conf</code> not enabled, or <code>&lt;?</code> tag instead of <code>&lt;?php</code></td>
+</tr>
+<tr>
+<td><code>502</code> / <code>503</code></td>
+<td>PHP-FPM stopped, or lighttpd not allowed to open the socket (ACL)</td>
+</tr>
+<tr>
+<td><code>403</code></td>
+<td>Unix rights or SELinux label of the files</td>
+</tr>
+<tr>
+<td>"Error establishing a database connection"</td>
+<td>MariaDB stopped, or wrong database / user / password in <code>wp-config.php</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="work-order-6-pieces">Work order: 6 pieces</h3>
+<p>I build the path <strong>in order</strong>, and <strong>test each piece</strong> before the next one:</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Piece</th>
+<th>I configure</th>
+<th>I test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>①</td>
+<td>Entrance</td>
+<td>VirtualBox forwarding 8081 → 80, port <code>80/tcp</code> in firewalld</td>
+<td><code>firewall-cmd --list-all</code></td>
+</tr>
+<tr>
+<td>②</td>
+<td>lighttpd</td>
+<td>install (EPEL), <code>enable --now</code></td>
+<td>"LIGHTTPD" page on <code>http://localhost:8081</code></td>
+</tr>
+<tr>
+<td>③</td>
+<td>PHP-FPM</td>
+<td><code>user</code>, <code>group</code> and <code>listen.acl_users</code> in <code>www.conf</code></td>
+<td><code>getfacl /run/php-fpm/www.sock</code></td>
+</tr>
+<tr>
+<td>④</td>
+<td>lighttpd → PHP</td>
+<td><code>fastcgi.conf</code> (socket) enabled in <code>modules.conf</code></td>
+<td>a small <code>hello.php</code> rendered as HTML</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td>MariaDB</td>
+<td>hardening, database <code>wordpress</code>, user <code>wpuser</code>, <code>bind-address</code></td>
+<td><code>mariadb -u wpuser -p wordpress -e "SELECT 1;"</code></td>
+</tr>
+<tr>
+<td>⑥</td>
+<td>WordPress</td>
+<td>files in <code>/var/www/lighttpd</code>, owner, SELinux, <code>wp-config.php</code></td>
+<td>install in the browser, then the dashboard</td>
+</tr>
+</tbody>
+</table>
 <h3 id="cgi-fastcgi-and-php-fpm">CGI, FastCGI and PHP-FPM</h3>
-<p><strong>CGI</strong> starts a new PHP program for every request, then kills it: simple but slow. <strong>FastCGI</strong> keeps PHP processes alive and reuses them. <strong>PHP-FPM</strong> (FastCGI Process Manager) manages that pool of processes and listens on a <strong>socket</strong>. Keeping the pieces separate also means that if PHP crashes, the web server keeps running, and each part runs with its own user and rights.</p>
-<h3 id="why-lighttpd-and-mariadb">Why lighttpd and MariaDB</h3>
-<p><strong>lighttpd</strong> is a lightweight server: one process, very little memory, built for many simultaneous connections; ideal for a small VM. On Rocky it comes from <strong>EPEL</strong> (Extra Packages for Enterprise Linux). <strong>MariaDB</strong> is a free fork of MySQL, created by MySQL's founders after Oracle bought it. A <strong>relational</strong> database stores data in <strong>tables</strong> linked together and queried with <strong>SQL</strong>. WordPress gets its own database and its own database user, with rights <strong>only</strong> on that database and only from the machine itself; the database port is never opened in the firewall.</p>
+<p>lighttpd has to hand PHP to another program. There have been 3 ways to do it:</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>How</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>CGI</strong></td>
+<td>a new PHP program is started <strong>for every visit</strong>, then stops</td>
+<td>slow: 100 visits = 100 start-ups</td>
+</tr>
+<tr>
+<td><strong>FastCGI</strong></td>
+<td>PHP processes <strong>stay running</strong> and wait for work</td>
+<td>fast: no start-up during visits</td>
+</tr>
+<tr>
+<td><strong>PHP-FPM</strong></td>
+<td>the <strong>service</strong> that manages this group (<em>pool</em>) of FastCGI processes</td>
+<td>adds some, removes some, restarts one if it crashes</td>
+</tr>
+</tbody>
+</table>
+<p><strong>FastCGI</strong> is the name of the <strong>protocol</strong> (the way they talk). <strong>PHP-FPM</strong> means <em>FastCGI Process Manager</em>.</p>
+<p><img alt="PHP-FPM: one master, one socket, workers (diagram in French)" src="../images/bonus/schemas/php-fpm-pool.png" /></p>
+<ul>
+<li>The <strong>master</strong> (root) reads <code>/etc/php-fpm.d/www.conf</code>, creates <strong>one single socket</strong> for the <code>www</code> pool, and starts the <strong>workers</strong>.</li>
+<li>The <strong>workers</strong> run as user <code>lighttpd</code> (<code>user</code> / <code>group</code> in <code>www.conf</code>). They share the socket: each new connection goes to <strong>one</strong> free worker.</li>
+<li><code>pm = dynamic</code>: the master adds workers when there is work and removes them when it is quiet.</li>
+</ul>
+<p><img alt="A FastCGI request, message by message (diagram in French)" src="../images/bonus/schemas/fastcgi-echange.png" /></p>
+<p>In <code>PARAMS</code>, the key one is <code>SCRIPT_FILENAME</code>: the path of the PHP file to run. That is why <code>fastcgi.conf</code> contains <code>"broken-scriptfilename" =&gt; "enable"</code>: lighttpd computes that path correctly for PHP.</p>
+<p><strong>Why two separate programs?</strong> If PHP crashes, lighttpd keeps serving images and CSS. And each one runs with its own user and its own rights.</p>
+<p><strong>What I tell the evaluator:</strong> "PHP-FPM creates a Unix socket. lighttpd connects to it and sends the request with the FastCGI protocol. A free worker from the PHP-FPM pool takes it, runs the PHP and returns the HTML to lighttpd, which sends it to the browser."</p>
+<h3 id="the-unix-socket-and-the-acl">The Unix socket and the ACL</h3>
+<p>lighttpd and PHP-FPM are in the same VM. They talk through a <strong>Unix socket</strong>: a special file, <code>/run/php-fpm/www.sock</code>.</p>
+<ul>
+<li>It <strong>never touches the network</strong>, so it is faster than TCP.</li>
+<li><strong>Nobody from outside</strong> can connect to it.</li>
+<li>That is why <strong>no port</strong> is opened for PHP in firewalld.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Unix socket</th>
+<th>TCP socket</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Address</td>
+<td>a file path</td>
+<td>an IP + a port</td>
+</tr>
+<tr>
+<td>Who can connect</td>
+<td>programs on the same machine with <strong>rights</strong> on the file</td>
+<td>any machine that reaches the IP and port</td>
+</tr>
+<tr>
+<td>Access control</td>
+<td>file rights + ACL</td>
+<td>firewall</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Reading the socket line</strong> (<code>ls -l /run/php-fpm/www.sock</code>):</p>
+<pre><code>srw-rw----+ 1 root root 0 Dec 20 15:20 /run/php-fpm/www.sock
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>s</code></td>
+<td>it is a <strong>socket</strong> (not a regular file <code>-</code> or a directory <code>d</code>)</td>
+</tr>
+<tr>
+<td><code>rw-rw----</code></td>
+<td>root reads and writes; others: nothing</td>
+</tr>
+<tr>
+<td><code>+</code></td>
+<td>there is an extra <strong>ACL</strong>: rights given to specific other users</td>
+</tr>
+<tr>
+<td><code>root root</code></td>
+<td>owner and group: root, because the master created it</td>
+</tr>
+</tbody>
+</table>
+<p>An <strong>ACL</strong> (<em>Access Control List</em>) adds rights for specific users, beyond owner / group / others. In <code>www.conf</code>, the line <code>listen.acl_users = apache,nginx,lighttpd</code> asks PHP-FPM to give <code>rw</code> on the socket to these users. Without <code>lighttpd</code> in that list, lighttpd could not open the socket: error <code>503</code>. <code>getfacl</code> (package <code>acl</code>) shows those rights: <code>user:lighttpd:rw-</code>. The <code>mask</code> line is the maximum the ACL can grant.</p>
+<h3 id="mariadb">MariaDB</h3>
+<p><strong>MariaDB</strong> is a <strong>relational</strong> database: data is stored in <strong>tables</strong> (rows and columns) linked together, and read with the <strong>SQL</strong> language. It is a free fork of MySQL, created by MySQL's founders after Oracle bought MySQL.</p>
+<ul>
+<li>The service is <code>mariadb</code>, the program <code>mariadbd</code>. The data lives in <code>/var/lib/mysql</code>.</li>
+<li><strong>MariaDB's root</strong> logs in with <code>unix_socket</code>: only the system's root (<code>sudo mariadb</code>) can get in, with no password to remember.</li>
+<li><code>mariadb-secure-installation</code> removes what is installed "for testing": anonymous users, the test database and remote root login.</li>
+</ul>
+<p>WordPress gets:</p>
+<ul>
+<li><strong>its own database</strong>: <code>wordpress</code>;</li>
+<li><strong>its own user</strong>: <code>wpuser</code>, allowed only from <code>localhost</code>;</li>
+<li>rights <strong>only on that database</strong> (<code>GRANT ALL ON wordpress.*</code>).</li>
+</ul>
+<p>This is the <strong>principle of least privilege</strong>: if WordPress is ever compromised, the attacker reaches only WordPress's tables, not the rest of the server.</p>
+<p><strong><code>bind-address=127.0.0.1</code></strong> (in <code>/etc/my.cnf.d/mariadb-server.cnf</code>): MariaDB listens only on the local address. Even if port 3306 were opened in the firewall, nobody from outside could connect. WordPress uses <code>DB_HOST = localhost</code>, so the Unix socket <code>/var/lib/mysql/mysql.sock</code>.</p>
+<p>WordPress's credentials are in <code>wp-config.php</code>: owner <code>lighttpd</code>, mode <code>640</code> (<code>-rw-r-----</code>), unreadable for other users.</p>
 <h3 id="selinux-and-the-web">SELinux and the web</h3>
-<p>lighttpd runs in the SELinux domain <code>httpd_t</code>. It may <strong>read</strong> files labelled <code>httpd_sys_content_t</code>, but not write to them. WordPress needs to write in <code>wp-content</code> (uploads, plugins), so that folder needs the <code>httpd_sys_rw_content_t</code> label, and some SELinux <strong>booleans</strong> (on/off switches of the policy) allow network access. Without that, the site returns errors even though Unix permissions look correct. SELinux stays in Enforcing mode.</p>
+<p>lighttpd runs in the SELinux domain <code>httpd_t</code>.</p>
+<ul>
+<li>It may <strong>listen</strong> on <code>http_port_t</code> ports: port 80 is already one, nothing to add (unlike SSH port 4242, added with <code>semanage port</code>).</li>
+<li>It may <strong>read</strong> files labelled <code>httpd_sys_content_t</code>, but not change them.</li>
+<li>WordPress must <strong>write</strong> in <code>wp-content</code> (uploads, plugins), so that folder needs the <code>httpd_sys_rw_content_t</code> label (<code>semanage fcontext</code> then <code>restorecon</code>).</li>
+</ul>
+<p>Without that, the site shows errors even though Unix rights look fine. SELinux stays in <strong>Enforcing</strong> mode.</p>
+<p><strong>Booleans</strong> are on/off switches of the SELinux policy. I turned <strong>none</strong> on. <code>httpd_can_network_connect</code> is <code>off</code>: PHP may not open connections to the Internet. That is why the dashboard shows "RSS Error: cURL error 7" in the WordPress news box: it is <strong>expected</strong>, SELinux is doing its job. It would only be needed for updates and plugins from the admin.</p>
 <h3 id="services-and-ports">Services and ports</h3>
-<p>Each piece runs as a <strong>systemd</strong> service, enabled at boot, and listens in a different place:</p>
 <table>
 <thead>
 <tr>
@@ -61,46 +514,77 @@
 <tbody>
 <tr>
 <td><code>lighttpd</code></td>
-<td>TCP 80</td>
-<td>yes, through firewalld and the 8080 forwarding</td>
+<td>TCP 80 (<code>0.0.0.0:80</code>)</td>
+<td>yes, through firewalld and the 8081 forwarding</td>
 </tr>
 <tr>
 <td><code>php-fpm</code></td>
-<td>a Unix socket file under <code>/run/php-fpm/</code></td>
-<td>no: only local programs can use a socket file</td>
+<td>Unix socket <code>/run/php-fpm/www.sock</code></td>
+<td>no: a socket is not on the network</td>
 </tr>
 <tr>
 <td><code>mariadb</code></td>
-<td>TCP 3306 (local)</td>
-<td>no: the port is not opened in the firewall</td>
+<td>TCP 3306 on <code>127.0.0.1</code> only</td>
+<td>no: <code>bind-address</code> + port closed in the firewall</td>
 </tr>
 </tbody>
 </table>
-<p>A <strong>Unix socket</strong> is a communication channel that exists as a file. It never touches the network, so it is faster than TCP and cannot be reached remotely.</p>
-<h3 id="securing-the-database">Securing the database</h3>
-<p>A fresh MariaDB comes with test accounts and settings meant for convenience. <code>mariadb-secure-installation</code> removes the anonymous users, the test database and remote root access. Then WordPress gets:</p>
+<h3 id="opening-the-site-from-my-pc-nat-and-port-forwarding">Opening the site from my PC: NAT and port forwarding</h3>
+<p>My VM uses <strong>NAT</strong>. VirtualBox gives it the private address <strong>10.0.2.15</strong>, and its <strong>gateway</strong> is <strong>10.0.2.2</strong>: VirtualBox itself, acting as a router.</p>
 <ul>
-<li>one <strong>database</strong> of its own,</li>
-<li>one <strong>user</strong> allowed only from <code>localhost</code>,</li>
-<li>rights only on that database.</li>
+<li><strong>Going out</strong> (e.g. <code>dnf install</code>): VirtualBox replaces <code>10.0.2.15</code> with my PC's address, remembers it, and reverses it on the way back. Going out just works.</li>
+<li><strong>Coming in</strong>: NAT blocks it, nobody outside knows <code>10.0.2.15</code>.</li>
+<li>So I need a <strong>port forwarding rule</strong>: "PC port 8081 → VM port 80", like "PC port 2222 → VM port 4242" for SSH at school.</li>
 </ul>
-<p>If WordPress is ever compromised, the attacker reaches its own tables, not the rest of the server. WordPress stores those credentials in <code>wp-config.php</code>, which must not be readable by other users.</p>
-<h3 id="checking-it">Checking it</h3>
-<pre><code>systemctl is-active lighttpd php-fpm mariadb
-sudo ss -tlnp | grep -E ':80|:3306'     # 80 open, 3306 local only
-sudo firewall-cmd --list-ports          # 4242/tcp 80/tcp
-ls -Z /var/www                          # SELinux labels on the site
-curl -I http://localhost                # HTTP/1.1 200 OK
+<pre><code>PC browser → localhost:8081 → VirtualBox → VM 10.0.2.15:80 → lighttpd
 </code></pre>
-<p>From the host, <code>http://localhost:8080</code> then shows the WordPress site served by the VM.</p></article></div>
-<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#ce-que-demande-le-sujet">Ce que demande le sujet</a><a href="#site-statique-et-site-dynamique">Site statique et site dynamique</a><a href="#les-4-morceaux">Les 4 morceaux</a><a href="#lighttpd-le-serveur-web">lighttpd, le serveur web</a><a href="#le-trajet-d-une-visite">Le trajet d&#x27;une visite</a><a href="#cgi-fastcgi-et-php-fpm">CGI, FastCGI et PHP-FPM</a><a href="#le-socket-unix">Le socket Unix</a><a href="#mariadb">MariaDB</a><a href="#selinux-et-le-web">SELinux et le web</a><a href="#services-et-ports">Services et ports</a><a href="#ouvrir-le-site-depuis-mon-pc-nat-et-redirection-de-port">Ouvrir le site depuis mon PC : NAT et redirection de port</a><a href="#v-rifier">Vérifier</a><a href="#practice"><b>En pratique</b></a></nav><article class="article">
-<h3 id="ce-que-demande-le-sujet">Ce que demande le sujet</h3>
+<p><img alt="Port forwarding: VirtualBox in the middle (diagram in French)" src="../images/bonus/schemas/redirection-port.png" /></p>
+<p><strong>How the PC and the VM are linked:</strong> VirtualBox is a <strong>program running on the PC</strong> (the <code>VirtualBoxVM</code> process). With the "8081 → 80" rule, <strong>it</strong> opens and listens on the PC's port 8081. On each visit it accepts the browser's connection, opens <strong>its own</strong> new connection to <code>10.0.2.15:80</code> (for the VM it comes from <code>10.0.2.2</code>), and <strong>copies</strong> the data both ways. The PC and the VM never talk directly. That is why <code>who</code> in the VM shows a connection from <code>10.0.2.2</code>.</p>
+<p><strong>Why 8081 and not 8080:</strong> on my own PC, port 8080 was already used by another program. Two programs cannot listen on the same port of one machine, so I picked a free one, 8081, and kept it at school. WordPress saved the address <code>http://localhost:8081</code>: that is why <code>curl -I http://localhost</code> inside the VM answers <code>301</code> to that address. The 8081 rule must stay on the VM used for the evaluation.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>NAT</th>
+<th>Bridged</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VM IP</td>
+<td>10.0.2.15, private, given by VirtualBox</td>
+<td>an IP on the real network, from the school or home DHCP</td>
+</tr>
+<tr>
+<td>Getting in</td>
+<td>only through port forwarding</td>
+<td>directly by its IP</td>
+</tr>
+<tr>
+<td>Who sees the VM</td>
+<td>nobody, only the host</td>
+<td>the whole network</td>
+</tr>
+</tbody>
+</table>
+<h3 id="checking-it">Checking it</h3>
+<pre><code>systemctl is-active lighttpd php-fpm mariadb   # active x3
+sudo ss -tlnp | grep -E ':80|:3306'            # 0.0.0.0:80 and 127.0.0.1:3306
+sudo firewall-cmd --list-ports                 # 4242/tcp 80/tcp
+ls -lZ /var/www/lighttpd | head -5             # lighttpd, httpd_sys_content_t
+ls -dZ /var/www/lighttpd/wp-content            # httpd_sys_rw_content_t
+curl -I http://localhost                       # 301 to http://localhost:8081/
+</code></pre>
+<p>From the PC, <code>http://localhost:8081</code> then shows the WordPress site served by the VM.</p></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#ce-que-demande-le-sujet">Ce que demande le sujet</a><a href="#site-statique-et-site-dynamique">Site statique et site dynamique</a><a href="#les-4-morceaux">Les 4 morceaux</a><a href="#wordpress-c-est-le-code-mariadb-c-est-le-contenu">WordPress, c&#x27;est le code ; MariaDB, c&#x27;est le contenu</a><a href="#lighttpd-le-serveur-web">lighttpd, le serveur web</a><a href="#lighttpd-ou-apache">lighttpd ou Apache ?</a><a href="#le-trajet-d-une-visite">Le trajet d&#x27;une visite</a><a href="#la-m-thode-suivre-le-trajet-avec-3-questions">La méthode : suivre le trajet avec 3 questions</a><a href="#l-ordre-de-travail-6-morceaux">L&#x27;ordre de travail : 6 morceaux</a><a href="#cgi-fastcgi-et-php-fpm">CGI, FastCGI et PHP-FPM</a><a href="#le-socket-unix-et-l-acl">Le socket Unix et l&#x27;ACL</a><a href="#mariadb-fr">MariaDB</a><a href="#selinux-et-le-web">SELinux et le web</a><a href="#services-et-ports">Services et ports</a><a href="#ouvrir-le-site-depuis-mon-pc-nat-et-redirection-de-port">Ouvrir le site depuis mon PC : NAT et redirection de port</a><a href="#v-rifier">Vérifier</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="ce-que-demande-le-sujet">Ce que demande le sujet</h3>
 <p>Installer un site <strong>WordPress</strong> qui marche, avec ces services : <strong>lighttpd</strong>, <strong>MariaDB</strong> et <strong>PHP</strong>. NGINX et Apache sont interdits.</p>
 <h3 id="site-statique-et-site-dynamique">Site statique et site dynamique</h3>
 <ul>
-<li><strong>Frontend</strong> : ce qui s'affiche dans le navigateur (HTML, CSS, images).</li>
+<li><strong>Frontend</strong> : ce qui s'affiche dans le navigateur (HTML, CSS, JS, images).</li>
 <li><strong>Backend</strong> : ce qui tourne sur le serveur, caché : un programme (PHP) et une base de données (MariaDB).</li>
 </ul>
+<p><img alt="Site statique : la page est déjà prête" src="../images/bonus/schemas/site-statique.png" /></p>
+<p><img alt="Site dynamique : la page est fabriquée à chaque visite" src="../images/bonus/schemas/site-dynamique.png" /></p>
 <table>
 <thead>
 <tr>
@@ -132,8 +616,45 @@ curl -I http://localhost                # HTTP/1.1 200 OK
 </tr>
 </tbody>
 </table>
+<p>Un serveur web seul sait seulement <strong>envoyer des fichiers</strong> (HTML, CSS, JS, images). Il ne sait pas exécuter de programme : pour un site dynamique, il lui faut PHP et une base de données.</p>
 <p><strong>Exemple avec WordPress :</strong> quand je publie un article, WordPress n'écrit <strong>aucun</strong> fichier <code>.html</code>. Il ajoute <strong>une ligne</strong> dans la table <code>wp_posts</code> de MariaDB. Au prochain visiteur, PHP lit cette table et fabrique la page avec le nouvel article.</p>
+<p><strong>Les codes HTTP à connaître :</strong></p>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Veut dire</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>200 OK</code></td>
+<td>ça a marché</td>
+</tr>
+<tr>
+<td><code>301</code> / <code>302</code></td>
+<td>redirection : « va plutôt à cette adresse »</td>
+</tr>
+<tr>
+<td><code>403 Forbidden</code></td>
+<td>pas le droit de lire le fichier (droits Unix ou SELinux)</td>
+</tr>
+<tr>
+<td><code>404 Not Found</code></td>
+<td>le fichier n'existe pas</td>
+</tr>
+<tr>
+<td><code>500</code></td>
+<td>le programme (PHP) a planté</td>
+</tr>
+<tr>
+<td><code>502</code> / <code>503</code></td>
+<td>PHP-FPM ne répond pas</td>
+</tr>
+</tbody>
+</table>
 <h3 id="les-4-morceaux">Les 4 morceaux</h3>
+<p><strong>Comme un restaurant :</strong> lighttpd est le <strong>serveur</strong> de salle, PHP-FPM la <strong>cuisine</strong>, WordPress la <strong>recette</strong>, MariaDB le <strong>frigo</strong>. Le serveur apporte lui-même l'eau (les fichiers simples) ; pour un plat (une page <code>.php</code>), il passe la commande à la cuisine, qui suit la recette avec ce qu'elle prend dans le frigo.</p>
 <table>
 <thead>
 <tr>
@@ -166,59 +687,109 @@ curl -I http://localhost                # HTTP/1.1 200 OK
 <td><strong>WordPress</strong></td>
 <td>des fichiers <code>.php</code></td>
 <td>le programme du site</td>
-<td>dossier <code>/var/www/wordpress</code></td>
+<td>dossier <code>/var/www/lighttpd</code></td>
 </tr>
 </tbody>
 </table>
-<p>lighttpd, PHP-FPM et MariaDB sont <strong>3 services</strong> qui tournent en même temps et se parlent. WordPress n'est <strong>pas</strong> un service : c'est un dossier de fichiers que PHP exécute.</p>
+<p>lighttpd, PHP-FPM et MariaDB sont <strong>3 services</strong> qui tournent en même temps et se parlent. WordPress n'est <strong>pas</strong> un service : c'est un dossier de fichiers que PHP exécute. Le tout s'appelle une pile <strong>LLMP</strong> (Linux, lighttpd, MariaDB, PHP), cousine de la pile LAMP (avec Apache).</p>
+<h3 id="wordpress-c-est-le-code-mariadb-c-est-le-contenu">WordPress, c'est le code ; MariaDB, c'est le contenu</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>WordPress</th>
+<th>MariaDB</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ce que c'est</td>
+<td>des fichiers <code>.php</code> (le <strong>programme</strong>)</td>
+<td>des tables (les <strong>données</strong>)</td>
+</tr>
+<tr>
+<td>Où</td>
+<td><code>/var/www/lighttpd</code></td>
+<td><code>/var/lib/mysql</code>, base <code>wordpress</code></td>
+</tr>
+<tr>
+<td>Exemples</td>
+<td><code>index.php</code>, <code>wp-login.php</code>, <code>wp-config.php</code>, <code>wp-content/</code></td>
+<td><code>wp_posts</code> (articles), <code>wp_users</code> (comptes), <code>wp_options</code> (réglages)</td>
+</tr>
+<tr>
+<td>Qui l'utilise</td>
+<td>PHP-FPM l'exécute</td>
+<td>WordPress l'interroge en SQL</td>
+</tr>
+</tbody>
+</table>
+<p><code>wp-config.php</code> fait le lien entre les deux : il contient le nom de la base, l'utilisateur et le mot de passe que WordPress utilise pour parler à MariaDB.</p>
 <h3 id="lighttpd-le-serveur-web">lighttpd, le serveur web</h3>
 <p>lighttpd fait 5 choses, dans l'ordre :</p>
 <ol>
 <li><strong>Il écoute sur le port 80</strong> et attend qu'un navigateur se connecte.</li>
 <li><strong>Il lit la requête HTTP</strong>, par exemple <code>GET /wp-content/logo.png</code>.</li>
-<li><strong>Il cherche dans son dossier racine</strong> (<code>document-root</code>) : <code>/var/www/wordpress</code> + <code>/wp-content/logo.png</code>.</li>
+<li><strong>Il cherche dans son dossier racine</strong> (<code>server.document-root</code>) : <code>/var/www/lighttpd</code> + <code>/wp-content/logo.png</code>.</li>
 <li><strong>Il décide selon le type de fichier</strong> :<ul>
 <li>fichier simple (<code>.png</code>, <code>.css</code>, <code>.js</code>, <code>.html</code>) : il le lit et l'envoie lui-même ;</li>
 <li>fichier <code>.php</code> : il ne sait pas l'exécuter, il le passe à PHP-FPM ;</li>
 <li>fichier introuvable : il répond <code>404 Not Found</code>.</li>
 </ul>
 </li>
-<li><strong>Il renvoie la réponse avec un code</strong> :</li>
+<li><strong>Il renvoie la réponse avec un code</strong> (<code>200</code>, <code>404</code>, ...).</li>
 </ol>
+<p>Ses réglages sont dans <code>/etc/lighttpd/lighttpd.conf</code> (<code>server.port</code>, <code>server.document-root</code>). Le module <strong><code>mod_fastcgi</code></strong> lui dit d'envoyer les <code>.php</code> à PHP-FPM. Chaque visite est notée dans <code>/var/log/lighttpd/access.log</code>. Sur Rocky, il vient du dépôt <strong>EPEL</strong> (Extra Packages for Enterprise Linux).</p>
+<h3 id="lighttpd-ou-apache">lighttpd ou Apache ?</h3>
+<p><img alt="Apache ou lighttpd" src="../images/bonus/schemas/apache-lighttpd.png" /></p>
 <table>
 <thead>
 <tr>
-<th>Code</th>
-<th>Veut dire</th>
+<th></th>
+<th>Apache (mode classique)</th>
+<th>lighttpd</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>200 OK</code></td>
-<td>ça a marché</td>
+<td>Visiteurs</td>
+<td><strong>1 processus ou thread par connexion</strong></td>
+<td><strong>1 seul processus</strong> pour toutes les connexions</td>
 </tr>
 <tr>
-<td><code>404 Not Found</code></td>
-<td>le fichier n'existe pas</td>
+<td>Comment</td>
+<td>chaque travailleur attend sa connexion (bloquant)</td>
+<td>boucle d'événements (<code>epoll</code>) : il traite ce qui est prêt, sans jamais attendre</td>
 </tr>
 <tr>
-<td><code>403 Forbidden</code></td>
-<td>pas le droit de lire le fichier (droits Unix ou SELinux)</td>
+<td>Idée</td>
+<td><strong>parallélisme</strong> : plusieurs travailleurs en même temps</td>
+<td><strong>concurrence</strong> : un travailleur qui jongle très vite</td>
 </tr>
 <tr>
-<td><code>502</code> / <code>503</code></td>
-<td>PHP-FPM ne répond pas</td>
+<td>Mémoire</td>
+<td>beaucoup quand il y a beaucoup de visiteurs</td>
+<td>très peu : idéal pour une petite VM</td>
+</tr>
+<tr>
+<td>PHP</td>
+<td>peut l'exécuter dans le serveur (<code>mod_php</code>)</td>
+<td>jamais dans le serveur : toujours dehors, par FastCGI</td>
+</tr>
+<tr>
+<td><code>.htaccess</code></td>
+<td>oui (réglages par dossier)</td>
+<td>non : tout est dans <code>/etc/lighttpd/</code></td>
 </tr>
 </tbody>
 </table>
-<p>Ses réglages sont dans <code>/etc/lighttpd/lighttpd.conf</code> (<code>server.port</code>, <code>server.document-root</code>). Le module <strong><code>mod_fastcgi</code></strong> lui dit d'envoyer les <code>.php</code> à PHP-FPM. Chaque visite est notée dans <code>/var/log/lighttpd/access.log</code>.</p>
-<p><strong>Pourquoi lighttpd :</strong> le sujet l'impose, et il est <strong>léger</strong> : un seul processus et très peu de mémoire, adapté à une petite VM. Sur Rocky, il vient du dépôt <strong>EPEL</strong> (Extra Packages for Enterprise Linux).</p>
+<p><strong>Pourquoi lighttpd :</strong> le sujet interdit Apache et NGINX, et lighttpd est léger. Comme il ne sait pas exécuter le PHP, il lui faut <strong>PHP-FPM</strong> à côté.</p>
 <h3 id="le-trajet-d-une-visite">Le trajet d'une visite</h3>
 <p><img alt="Le trajet d'une visite sur WordPress" src="../images/bonus/schemas/trajet-wordpress.png" /></p>
 <p><strong>Comment lire le schéma :</strong> les 4 boîtes sont 4 programmes. Le temps descend : l'étape 1 arrive en premier. Une flèche est un message envoyé d'un programme à un autre. Un rectangle est un programme qui travaille seul.</p>
 <p><strong>A. La demande arrive (1 à 3)</strong></p>
 <ul>
-<li><strong>1.</strong> Je tape <code>http://localhost:8080</code> sur mon PC. La redirection de port de VirtualBox envoie la demande au <strong>port 80 de la VM</strong>, où lighttpd écoute.</li>
+<li><strong>1.</strong> Je tape <code>http://localhost:8081</code> sur mon PC. La redirection de port de VirtualBox envoie la demande au <strong>port 80 de la VM</strong>, où lighttpd écoute.</li>
 <li><strong>2.</strong> lighttpd voit <code>.php</code> : c'est un programme, pas une page prête. Il ne sait pas l'exécuter.</li>
 <li><strong>3.</strong> Il demande à <strong>PHP-FPM</strong> d'exécuter <code>index.php</code>, avec le protocole <strong>FastCGI</strong>, par le <strong>socket</strong> <code>/run/php-fpm/www.sock</code>.</li>
 </ul>
@@ -236,26 +807,141 @@ curl -I http://localhost                # HTTP/1.1 200 OK
 <li><strong>10.</strong> Le navigateur affiche la page.</li>
 </ul>
 <p>Pour les <strong>fichiers simples</strong> (images, CSS), il n'y a rien à fabriquer : lighttpd les envoie directement, sans PHP ni MariaDB.</p>
-<p><strong>Si un morceau est arrêté :</strong></p>
+<h3 id="la-m-thode-suivre-le-trajet-avec-3-questions">La méthode : suivre le trajet avec 3 questions</h3>
+<p>Toutes les configurations de ce bonus répondent à une de ces 3 questions, à chaque endroit du trajet :</p>
+<ol>
+<li><strong>Est-ce que ça peut arriver ?</strong> (un port, une redirection, un pare-feu)</li>
+<li><strong>Qui parle à qui, et par où ?</strong> (un socket, un protocole, un chemin de fichier)</li>
+<li><strong>Est-ce que c'est autorisé ?</strong> (un utilisateur, des droits, SELinux)</li>
+</ol>
 <table>
 <thead>
 <tr>
-<th>Arrêté</th>
-<th>Ce que je vois</th>
+<th>Endroit du trajet</th>
+<th>1. Ça peut arriver ?</th>
+<th>2. Qui parle à qui, par où ?</th>
+<th>3. C'est autorisé ?</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>lighttpd</td>
+<td>PC → VM</td>
+<td>redirection VirtualBox 8081 → 80</td>
+<td>navigateur → VirtualBox → <code>10.0.2.15:80</code></td>
+<td></td>
+</tr>
+<tr>
+<td>entrée de la VM</td>
+<td>firewalld : <code>80/tcp</code> ouvert</td>
+<td></td>
+<td>SELinux : le port 80 est déjà <code>http_port_t</code></td>
+</tr>
+<tr>
+<td>lighttpd → PHP-FPM</td>
+<td><code>fastcgi.conf</code> activé dans <code>modules.conf</code></td>
+<td>FastCGI par <code>/run/php-fpm/www.sock</code></td>
+<td>ACL du socket : <code>listen.acl_users</code> contient <code>lighttpd</code></td>
+</tr>
+<tr>
+<td>PHP-FPM → fichiers</td>
+<td></td>
+<td><code>SCRIPT_FILENAME</code> = <code>/var/www/lighttpd/...</code></td>
+<td>propriétaire <code>lighttpd</code>, étiquettes <code>httpd_sys_content_t</code> / <code>httpd_sys_rw_content_t</code></td>
+</tr>
+<tr>
+<td>WordPress → MariaDB</td>
+<td><code>bind-address=127.0.0.1</code></td>
+<td>SQL par le socket <code>/var/lib/mysql/mysql.sock</code> (<code>DB_HOST</code> = <code>localhost</code>)</td>
+<td>utilisateur <code>wpuser@localhost</code>, droits seulement sur <code>wordpress.*</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Si quelque chose ne marche pas, je suis le trajet dans l'ordre :</strong></p>
+<table>
+<thead>
+<tr>
+<th>Ce que je vois</th>
+<th>Où chercher</th>
+</tr>
+</thead>
+<tbody>
+<tr>
 <td>le navigateur n'arrive pas à se connecter</td>
+<td>redirection VirtualBox, firewalld, <code>systemctl status lighttpd</code></td>
 </tr>
 <tr>
-<td>PHP-FPM</td>
-<td>erreur <code>502</code> / <code>503</code></td>
+<td>« Secure Connection Failed » / SSL</td>
+<td>j'ai tapé <code>https://</code> : le site est en <code>http://</code></td>
 </tr>
 <tr>
-<td>MariaDB</td>
+<td>la page « LIGHTTPD fly light » au lieu de WordPress</td>
+<td>les fichiers par défaut sont encore là, ou le cache du navigateur (fenêtre privée)</td>
+</tr>
+<tr>
+<td>le code PHP s'affiche tel quel</td>
+<td><code>fastcgi.conf</code> pas activé, ou balise <code>&lt;?</code> au lieu de <code>&lt;?php</code></td>
+</tr>
+<tr>
+<td><code>502</code> / <code>503</code></td>
+<td>PHP-FPM arrêté, ou lighttpd n'a pas le droit d'ouvrir le socket (ACL)</td>
+</tr>
+<tr>
+<td><code>403</code></td>
+<td>droits Unix ou étiquette SELinux des fichiers</td>
+</tr>
+<tr>
 <td>« Error establishing a database connection »</td>
+<td>MariaDB arrêté, ou nom de base / utilisateur / mot de passe faux dans <code>wp-config.php</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="l-ordre-de-travail-6-morceaux">L'ordre de travail : 6 morceaux</h3>
+<p>On construit le trajet <strong>dans l'ordre</strong>, et on <strong>teste chaque morceau</strong> avant de passer au suivant :</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Morceau</th>
+<th>Je configure</th>
+<th>Je teste</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>①</td>
+<td>Entrée</td>
+<td>redirection VirtualBox 8081 → 80, port <code>80/tcp</code> dans firewalld</td>
+<td><code>firewall-cmd --list-all</code></td>
+</tr>
+<tr>
+<td>②</td>
+<td>lighttpd</td>
+<td>installation (EPEL), <code>enable --now</code></td>
+<td>page « LIGHTTPD » sur <code>http://localhost:8081</code></td>
+</tr>
+<tr>
+<td>③</td>
+<td>PHP-FPM</td>
+<td><code>user</code>, <code>group</code> et <code>listen.acl_users</code> dans <code>www.conf</code></td>
+<td><code>getfacl /run/php-fpm/www.sock</code></td>
+</tr>
+<tr>
+<td>④</td>
+<td>lighttpd → PHP</td>
+<td><code>fastcgi.conf</code> (socket) activé dans <code>modules.conf</code></td>
+<td>un petit <code>hello.php</code> affiché en HTML</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td>MariaDB</td>
+<td>sécurisation, base <code>wordpress</code>, utilisateur <code>wpuser</code>, <code>bind-address</code></td>
+<td><code>mariadb -u wpuser -p wordpress -e "SELECT 1;"</code></td>
+</tr>
+<tr>
+<td>⑥</td>
+<td>WordPress</td>
+<td>fichiers dans <code>/var/www/lighttpd</code>, propriétaire, SELinux, <code>wp-config.php</code></td>
+<td>installation dans le navigateur, puis le tableau de bord</td>
 </tr>
 </tbody>
 </table>
@@ -288,32 +974,104 @@ curl -I http://localhost                # HTTP/1.1 200 OK
 </tbody>
 </table>
 <p><strong>FastCGI</strong> est le nom du <strong>protocole</strong> (la façon de se parler). <strong>PHP-FPM</strong> veut dire <em>FastCGI Process Manager</em>.</p>
+<p><img alt="PHP-FPM : un master, un socket, des workers" src="../images/bonus/schemas/php-fpm-pool.png" /></p>
+<ul>
+<li>Le <strong>master</strong> (root) lit <code>/etc/php-fpm.d/www.conf</code>, crée <strong>un seul socket</strong> pour le pool <code>www</code>, et lance les <strong>workers</strong>.</li>
+<li>Les <strong>workers</strong> tournent avec l'utilisateur <code>lighttpd</code> (<code>user</code> / <code>group</code> dans <code>www.conf</code>). Ils partagent le socket : chaque nouvelle connexion va à <strong>un</strong> worker libre.</li>
+<li><code>pm = dynamic</code> : le master ajoute des workers quand il y a du travail et en enlève quand c'est calme.</li>
+</ul>
+<p><img alt="Une requête FastCGI, message par message" src="../images/bonus/schemas/fastcgi-echange.png" /></p>
+<p>Dans <code>PARAMS</code>, le plus important est <code>SCRIPT_FILENAME</code> : le chemin du fichier PHP à exécuter. C'est pour ça que <code>fastcgi.conf</code> contient <code>"broken-scriptfilename" =&gt; "enable"</code> : lighttpd calcule ce chemin correctement pour PHP.</p>
 <p><strong>Pourquoi deux programmes séparés ?</strong> Si PHP plante, lighttpd continue de servir les images et le CSS. Et chacun tourne avec son propre utilisateur et ses propres droits.</p>
-<h3 id="le-socket-unix">Le socket Unix</h3>
+<p><strong>À dire au correcteur :</strong> « PHP-FPM crée un socket Unix. lighttpd s'y connecte et lui envoie la requête avec le protocole FastCGI. Un worker libre du pool de PHP-FPM la prend, exécute le PHP et renvoie le HTML à lighttpd, qui l'envoie au navigateur. »</p>
+<h3 id="le-socket-unix-et-l-acl">Le socket Unix et l'ACL</h3>
 <p>lighttpd et PHP-FPM sont dans la même VM. Ils se parlent par un <strong>socket Unix</strong> : un fichier spécial, <code>/run/php-fpm/www.sock</code>.</p>
 <ul>
 <li>Il <strong>ne passe pas par le réseau</strong>, donc il est plus rapide que TCP.</li>
 <li><strong>Personne de l'extérieur</strong> ne peut s'y connecter.</li>
 <li>C'est pour ça qu'on n'ouvre <strong>aucun port</strong> pour PHP dans firewalld.</li>
 </ul>
-<h3 id="mariadb">MariaDB</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Socket Unix</th>
+<th>Socket TCP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Adresse</td>
+<td>un chemin de fichier</td>
+<td>une IP + un port</td>
+</tr>
+<tr>
+<td>Qui peut s'y connecter</td>
+<td>les programmes de la même machine qui ont le <strong>droit</strong> sur le fichier</td>
+<td>toute machine qui atteint l'IP et le port</td>
+</tr>
+<tr>
+<td>Contrôle d'accès</td>
+<td>droits du fichier + ACL</td>
+<td>pare-feu</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Lire la ligne du socket</strong> (<code>ls -l /run/php-fpm/www.sock</code>) :</p>
+<pre><code>srw-rw----+ 1 root root 0 Dec 20 15:20 /run/php-fpm/www.sock
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Morceau</th>
+<th>Veut dire</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>s</code></td>
+<td>c'est un <strong>socket</strong> (pas un fichier normal <code>-</code>, ni un dossier <code>d</code>)</td>
+</tr>
+<tr>
+<td><code>rw-rw----</code></td>
+<td>root lit et écrit ; les autres : rien</td>
+</tr>
+<tr>
+<td><code>+</code></td>
+<td>il y a une <strong>ACL</strong> en plus : des droits donnés à d'autres utilisateurs précis</td>
+</tr>
+<tr>
+<td><code>root root</code></td>
+<td>propriétaire et groupe : root, car c'est le master qui l'a créé</td>
+</tr>
+</tbody>
+</table>
+<p><strong>L'ACL</strong> (<em>Access Control List</em>, liste de contrôle d'accès) ajoute des droits pour des utilisateurs précis, au-delà de propriétaire / groupe / autres. Dans <code>www.conf</code>, la ligne <code>listen.acl_users = apache,nginx,lighttpd</code> demande à PHP-FPM de donner <code>rw</code> sur le socket à ces utilisateurs. Sans <code>lighttpd</code> dans cette liste, lighttpd ne pourrait pas ouvrir le socket : erreur <code>503</code>. <code>getfacl</code> (paquet <code>acl</code>) affiche ces droits : <code>user:lighttpd:rw-</code>. La ligne <code>mask</code> est la limite maximale des droits donnés par l'ACL.</p>
+<h3 id="mariadb-fr">MariaDB</h3>
 <p><strong>MariaDB</strong> est une base de données <strong>relationnelle</strong> : les données sont rangées dans des <strong>tables</strong> (lignes et colonnes) liées entre elles, et on les lit avec le langage <strong>SQL</strong>. C'est une copie libre de MySQL, créée par les fondateurs de MySQL après le rachat de MySQL par Oracle.</p>
+<ul>
+<li>Le service s'appelle <code>mariadb</code>, le programme <code>mariadbd</code>. Les données sont dans <code>/var/lib/mysql</code>.</li>
+<li><strong>root de MariaDB</strong> se connecte par <code>unix_socket</code> : seul le root du système (<code>sudo mariadb</code>) peut entrer, sans mot de passe à retenir.</li>
+<li><code>mariadb-secure-installation</code> supprime ce qui est installé « pour tester » : les utilisateurs anonymes, la base de test et la connexion de root à distance.</li>
+</ul>
 <p>WordPress a :</p>
 <ul>
-<li><strong>sa propre base</strong> de données ;</li>
-<li><strong>son propre utilisateur</strong>, autorisé seulement depuis <code>localhost</code> ;</li>
-<li>des droits <strong>seulement sur sa base</strong>.</li>
+<li><strong>sa propre base</strong> de données : <code>wordpress</code> ;</li>
+<li><strong>son propre utilisateur</strong> : <code>wpuser</code>, autorisé seulement depuis <code>localhost</code> ;</li>
+<li>des droits <strong>seulement sur sa base</strong> (<code>GRANT ALL ON wordpress.*</code>).</li>
 </ul>
-<p>Si WordPress est un jour piraté, l'attaquant n'atteint que les tables de WordPress, pas le reste du serveur.</p>
-<p><code>mariadb-secure-installation</code> supprime ce qui est installé « pour tester » : les utilisateurs anonymes, la base de test et la connexion de root à distance. Les identifiants de WordPress sont dans <code>wp-config.php</code>, qui ne doit pas être lisible par les autres utilisateurs.</p>
+<p>C'est le <strong>principe du moindre privilège</strong> : si WordPress est un jour piraté, l'attaquant n'atteint que les tables de WordPress, pas le reste du serveur.</p>
+<p><strong><code>bind-address=127.0.0.1</code></strong> (dans <code>/etc/my.cnf.d/mariadb-server.cnf</code>) : MariaDB n'écoute que sur l'adresse locale. Même si le port 3306 était ouvert dans le pare-feu, personne de l'extérieur ne pourrait s'y connecter. WordPress, lui, utilise <code>DB_HOST = localhost</code>, donc le socket Unix <code>/var/lib/mysql/mysql.sock</code>.</p>
+<p>Les identifiants de WordPress sont dans <code>wp-config.php</code> : propriétaire <code>lighttpd</code>, droits <code>640</code> (<code>-rw-r-----</code>), illisible pour les autres utilisateurs.</p>
 <h3 id="selinux-et-le-web">SELinux et le web</h3>
 <p>lighttpd tourne dans le domaine SELinux <code>httpd_t</code>.</p>
 <ul>
+<li>Il peut <strong>écouter</strong> sur les ports de type <code>http_port_t</code> : le port 80 y est déjà, rien à ajouter (contrairement au port SSH 4242, ajouté avec <code>semanage port</code>).</li>
 <li>Il peut <strong>lire</strong> les fichiers étiquetés <code>httpd_sys_content_t</code>, mais pas les modifier.</li>
-<li>WordPress doit <strong>écrire</strong> dans <code>wp-content</code> (images envoyées, extensions). Ce dossier a donc besoin de l'étiquette <code>httpd_sys_rw_content_t</code>.</li>
-<li>Certains <strong>booléens</strong> SELinux (des interrupteurs on/off de la politique) autorisent l'accès au réseau.</li>
+<li>WordPress doit <strong>écrire</strong> dans <code>wp-content</code> (images envoyées, extensions). Ce dossier a donc besoin de l'étiquette <code>httpd_sys_rw_content_t</code> (<code>semanage fcontext</code> puis <code>restorecon</code>).</li>
 </ul>
 <p>Sans ça, le site affiche des erreurs, même si les droits Unix semblent corrects. SELinux reste en mode <strong>Enforcing</strong>.</p>
+<p><strong>Les booléens</strong> sont des interrupteurs on/off de la politique SELinux. Je n'en ai activé <strong>aucun</strong>. <code>httpd_can_network_connect</code> est sur <code>off</code> : PHP n'a pas le droit d'ouvrir des connexions vers Internet. C'est pour ça que le tableau de bord affiche « RSS Error : cURL error 7 » dans le bloc des actualités WordPress : c'est <strong>normal</strong>, c'est SELinux qui protège. Il ne faudrait l'activer que pour les mises à jour et les extensions depuis l'admin.</p>
 <h3 id="services-et-ports">Services et ports</h3>
 <table>
 <thead>
@@ -326,8 +1084,8 @@ curl -I http://localhost                # HTTP/1.1 200 OK
 <tbody>
 <tr>
 <td><code>lighttpd</code></td>
-<td>TCP 80</td>
-<td>oui, par firewalld et la redirection 8080</td>
+<td>TCP 80 (<code>0.0.0.0:80</code>)</td>
+<td>oui, par firewalld et la redirection 8081</td>
 </tr>
 <tr>
 <td><code>php-fpm</code></td>
@@ -336,8 +1094,8 @@ curl -I http://localhost                # HTTP/1.1 200 OK
 </tr>
 <tr>
 <td><code>mariadb</code></td>
-<td>TCP 3306 (local)</td>
-<td>non : le port n'est pas ouvert dans le pare-feu</td>
+<td>TCP 3306 sur <code>127.0.0.1</code> seulement</td>
+<td>non : <code>bind-address</code> + port fermé dans le pare-feu</td>
 </tr>
 </tbody>
 </table>
@@ -346,11 +1104,13 @@ curl -I http://localhost                # HTTP/1.1 200 OK
 <ul>
 <li><strong>Quand la VM sort</strong> (ex. <code>dnf install</code>), VirtualBox remplace <code>10.0.2.15</code> par l'adresse de mon PC, note ce changement, et fait l'inverse au retour. La sortie marche toute seule.</li>
 <li><strong>Quand on veut entrer</strong> dans la VM, le NAT bloque : personne dehors ne connaît <code>10.0.2.15</code>.</li>
-<li>Il faut donc une <strong>redirection de port</strong> : « port 8080 du PC → port 80 de la VM », comme « port 4242 du PC → port 4242 de la VM » pour SSH.</li>
+<li>Il faut donc une <strong>redirection de port</strong> : « port 8081 du PC → port 80 de la VM », comme « port 2222 du PC → port 4242 de la VM » pour SSH à l'école.</li>
 </ul>
-<pre><code>Navigateur du PC → localhost:8080 → VirtualBox → VM 10.0.2.15:80 → lighttpd
+<pre><code>Navigateur du PC → localhost:8081 → VirtualBox → VM 10.0.2.15:80 → lighttpd
 </code></pre>
-<p>Dans la VM, <code>ip route</code> montre la passerelle : <code>default via 10.0.2.2</code> veut dire « tout ce qui n'est pas dans mon réseau, je l'envoie à 10.0.2.2 ».</p>
+<p><img alt="La redirection de port : VirtualBox au milieu" src="../images/bonus/schemas/redirection-port.png" /></p>
+<p><strong>Comment le PC et la VM sont reliés :</strong> VirtualBox est un <strong>programme qui tourne sur le PC</strong> (le processus <code>VirtualBoxVM</code>). Avec la règle « 8081 → 80 », c'est <strong>lui</strong> qui ouvre et écoute le port 8081 du PC. À chaque visite, il accepte la connexion du navigateur, ouvre <strong>lui-même</strong> une nouvelle connexion vers <code>10.0.2.15:80</code> (pour la VM, elle vient de <code>10.0.2.2</code>), puis <strong>recopie</strong> les données dans les deux sens. Le PC et la VM ne se parlent jamais directement. C'est pour ça que <code>who</code> dans la VM montre une connexion venant de <code>10.0.2.2</code>.</p>
+<p><strong>Pourquoi 8081 et pas 8080 :</strong> sur mon PC perso, le port 8080 était déjà pris par un autre programme. Deux programmes ne peuvent pas écouter sur le même port d'une machine. J'ai donc choisi un port libre, 8081, et je l'ai gardé à l'école. WordPress a enregistré l'adresse <code>http://localhost:8081</code> : c'est pour ça que <code>curl -I http://localhost</code> dans la VM répond <code>301</code> vers cette adresse. La règle 8081 doit donc rester sur la VM de la correction.</p>
 <table>
 <thead>
 <tr>
@@ -378,11 +1138,224 @@ curl -I http://localhost                # HTTP/1.1 200 OK
 </tbody>
 </table>
 <h3 id="v-rifier">Vérifier</h3>
-<pre><code>systemctl is-active lighttpd php-fpm mariadb
-sudo ss -tlnp | grep -E ':80|:3306'     # 80 ouvert, 3306 seulement en local
-sudo firewall-cmd --list-ports          # 4242/tcp 80/tcp
-ls -Z /var/www                          # les étiquettes SELinux du site
-curl -I http://localhost                # HTTP/1.1 200 OK
+<pre><code>systemctl is-active lighttpd php-fpm mariadb   # active x3
+sudo ss -tlnp | grep -E ':80|:3306'            # 0.0.0.0:80 et 127.0.0.1:3306
+sudo firewall-cmd --list-ports                 # 4242/tcp 80/tcp
+ls -lZ /var/www/lighttpd | head -5             # lighttpd, httpd_sys_content_t
+ls -dZ /var/www/lighttpd/wp-content            # httpd_sys_rw_content_t
+curl -I http://localhost                       # 301 vers http://localhost:8081/
 </code></pre>
-<p>Depuis le PC, <code>http://localhost:8080</code> affiche alors le site WordPress servi par la VM.</p></article></div>
-<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-1.png" alt="systemctl is-active lighttpd php-fpm mariadb"> --><div class="slot">Screenshot 1<small>images/b2-wordpress-1.png</small></div><figcaption><code>systemctl is-active lighttpd php-fpm mariadb</code></figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-2.png" alt="sudo ss -tlnp | grep -E &#x27;:80|:3306&#x27;"> --><div class="slot">Screenshot 2<small>images/b2-wordpress-2.png</small></div><figcaption><code>sudo ss -tlnp | grep -E &#x27;:80|:3306&#x27;</code> · 80 open, 3306 local only</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-3.png" alt="sudo firewall-cmd --list-ports"> --><div class="slot">Screenshot 3<small>images/b2-wordpress-3.png</small></div><figcaption><code>sudo firewall-cmd --list-ports</code> · 4242/tcp 80/tcp</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-4.png" alt="ls -Z /var/www"> --><div class="slot">Screenshot 4<small>images/b2-wordpress-4.png</small></div><figcaption><code>ls -Z /var/www</code> · SELinux labels on the site</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b2-wordpress-5.png" alt="curl -I http://localhost"> --><div class="slot">Screenshot 5<small>images/b2-wordpress-5.png</small></div><figcaption><code>curl -I http://localhost</code> · HTTP/1.1 200 OK</figcaption></figure></div></section><div class="pn"><a href="b1-partitions.html"><small>← Previous</small>Partitions</a><a class="r" href="b3-fail2ban.html"><small>Next →</small>fail2ban</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
+<p>Depuis le PC, <code>http://localhost:8081</code> affiche alors le site WordPress servi par la VM.</p></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div data-l="en"><div class="call tip"><b>💡 As root in the VM.</b> Commands are typed in an SSH session (<code>ssh haait-ba@localhost -p 2222</code>), after <code>sudo -i</code>: hence the <code>[root@haait-ba42 ~]#</code> prompt. Order: one piece of the path at a time, tested before the next.</div>
+<h3 class="ph3" id="p-entree">① The entrance: VirtualBox and firewalld</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code># VirtualBox : Settings → Network → Advanced → Port Forwarding
+#   http  TCP  127.0.0.1  8081  →  80
+sudo firewall-cmd --permanent --add-port=80/tcp
+sudo firewall-cmd --reload
+sudo firewall-cmd --list-all</code></pre><ul><li><code>port forwarding</code> PC port 8081 is sent to VM port 80</li><li><code>--permanent</code> the rule is written to disk and survives a reboot</li><li><code>--reload</code> applies the permanent rules now</li></ul></div>
+<figure class="step"><a href="../images/wordpress/01-virtualbox-8081.jpg" target="_blank"><img src="../images/wordpress/01-virtualbox-8081.jpg" alt="Two forwarding rules" loading="lazy"></a><figcaption><b class="st">Two forwarding rules</b><p><code>ssh</code>: PC 2222 to VM 4242. The new rule: PC 8081 to VM 80. I named it <code>https</code>, but the site is plain <b>http</b> (no encryption): <code>http</code> would be a better name.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/02-firewall-80.jpg" target="_blank"><img src="../images/wordpress/02-firewall-80.jpg" alt="80/tcp open" loading="lazy"></a><figcaption><b class="st">80/tcp open</b><p><code>firewall-cmd --list-all</code> without <code>sudo</code>: <code>Authorization failed</code>, expected, a normal user cannot read or change the firewall. With <code>sudo</code>: <code>ports: 4242/tcp 80/tcp</code> and empty <code>services:</code>.</p></figcaption></figure>
+<h3 class="ph3" id="p-lighttpd">② lighttpd</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>dnf install -y epel-release
+dnf install -y lighttpd lighttpd-fastcgi
+systemctl enable --now lighttpd
+systemctl status lighttpd
+systemctl is-enabled lighttpd
+ss -tlnp | grep :80
+curl -I http://localhost</code></pre><ul><li><code>epel-release</code> adds the EPEL repository, where lighttpd lives</li><li><code>lighttpd-fastcgi</code> the module that lets lighttpd talk to PHP-FPM</li><li><code>enable --now</code> start now and at every boot</li><li><code>curl -I</code> asks only for the response headers</li></ul></div>
+<figure class="step"><a href="../images/wordpress/03-epel-lighttpd.jpg" target="_blank"><img src="../images/wordpress/03-epel-lighttpd.jpg" alt="EPEL then lighttpd" loading="lazy"></a><figcaption><b class="st">EPEL then lighttpd</b><p>The EPEL repository first, then lighttpd downloaded from <i>Extra Packages for Enterprise Linux 10</i>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/04-lighttpd-actif.jpg" target="_blank"><img src="../images/wordpress/04-lighttpd-actif.jpg" alt="Active, enabled, on port 80" loading="lazy"></a><figcaption><b class="st">Active, enabled, on port 80</b><p><code>active (running)</code>, <code>enabled</code>, and <code>0.0.0.0:80</code> held by <code>lighttpd</code>. The <code>setrlimit(): Permission denied</code> lines are warnings: lighttpd tries to raise its open-file limit, the service runs anyway.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/05-curl-lighttpd.jpg" target="_blank"><img src="../images/wordpress/05-curl-lighttpd.jpg" alt="200 OK inside the VM" loading="lazy"></a><figcaption><b class="st">200 OK inside the VM</b><p><code>HTTP/1.1 200 OK</code> and <code>Server: lighttpd/1.4.76</code>: lighttpd answers inside the VM.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/06-page-lighttpd.jpg" target="_blank"><img src="../images/wordpress/06-page-lighttpd.jpg" alt="The default page from the PC" loading="lazy"></a><figcaption><b class="st">The default page from the PC</b><p><code>http://localhost:8081</code> on the PC: the "LIGHTTPD fly light" page. Path ① and ② works. Firefox first tried <code>https://</code> (SSL error): type <code>http://</code>.</p></figcaption></figure>
+<h3 class="ph3" id="p-phpfpm">③ PHP-FPM</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>dnf install -y php php-fpm php-mysqlnd php-gd php-xml php-mbstring
+vi /etc/php-fpm.d/www.conf
+#   user = lighttpd
+#   group = lighttpd
+#   listen.acl_users = apache,nginx,lighttpd
+systemctl enable --now php-fpm
+grep -E &quot;^(user|group|listen.acl_users)&quot; /etc/php-fpm.d/www.conf
+ls -l /run/php-fpm/www.sock
+dnf install -y acl
+getfacl /run/php-fpm/www.sock</code></pre><ul><li><code>php-mysqlnd</code> lets PHP talk to MariaDB</li><li><code>php-gd, php-xml, php-mbstring</code> images, XML and UTF-8 text, used by WordPress</li><li><code>user / group</code> workers run as lighttpd (instead of apache)</li><li><code>listen.acl_users</code> who may open the socket</li><li><code>getfacl</code> shows the socket ACL (package acl)</li></ul></div>
+<figure class="step"><a href="../images/wordpress/07-install-php.jpg" target="_blank"><img src="../images/wordpress/07-install-php.jpg" alt="The PHP packages" loading="lazy"></a><figcaption><b class="st">The PHP packages</b><p>PHP, PHP-FPM and the extensions WordPress needs.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/08-www-conf.jpg" target="_blank"><img src="../images/wordpress/08-www-conf.jpg" alt="www.conf edited" loading="lazy"></a><figcaption><b class="st">www.conf edited</b><p><code>user = lighttpd</code>, <code>group = lighttpd</code> (it was <code>apache</code>). <code>listen = /run/php-fpm/www.sock</code>: the Unix socket. <code>listen.acl_users = apache,nginx,lighttpd</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/09-grep-www-conf.jpg" target="_blank"><img src="../images/wordpress/09-grep-www-conf.jpg" alt="Checked with grep" loading="lazy"></a><figcaption><b class="st">Checked with grep</b><p><code>grep</code> shows only the active lines: the three settings are right.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/10-socket-acl.jpg" target="_blank"><img src="../images/wordpress/10-socket-acl.jpg" alt="The socket and its +" loading="lazy"></a><figcaption><b class="st">The socket and its +</b><p><code>srw-rw----+ 1 root root</code>: <b>s</b> for socket, <b>+</b> for the ACL. A typo in the path, then <code>getfacl: command not found</code>: the <code>acl</code> package is needed.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/11-getfacl.jpg" target="_blank"><img src="../images/wordpress/11-getfacl.jpg" alt="lighttpd is allowed" loading="lazy"></a><figcaption><b class="st">lighttpd is allowed</b><p><code>user:lighttpd:rw-</code>: lighttpd can read and write the socket. <code>other::---</code>: nobody else.</p></figcaption></figure>
+<h3 class="ph3" id="p-fastcgi">④ Linking lighttpd to PHP-FPM</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>vi /etc/lighttpd/modules.conf
+#   include conf_dir + &quot;/conf.d/fastcgi.conf&quot;      (remove the #)
+vi /etc/lighttpd/conf.d/fastcgi.conf
+#   fastcgi.server += ( &quot;.php&quot; =&gt;
+#     (( &quot;socket&quot; =&gt; &quot;/run/php-fpm/www.sock&quot;,
+#        &quot;broken-scriptfilename&quot; =&gt; &quot;enable&quot; ))
+#   )
+systemctl restart lighttpd
+echo &#x27;&lt;?php echo &quot;&lt;h1&gt;hello its hanane&lt;/h1&gt;&quot;; ?&gt;&#x27; &gt; /var/www/lighttpd/hello.php
+#   browser: http://localhost:8081/hello.php
+rm /var/www/lighttpd/hello.php</code></pre><ul><li><code>modules.conf</code> enables fastcgi.conf (do not touch the &quot;## - mod_fastcgi&quot; comment list)</li><li><code>fastcgi.server</code> .php files go to the PHP-FPM socket</li><li><code>hello.php</code> a minimal test, deleted afterwards</li></ul></div>
+<figure class="step"><a href="../images/wordpress/12-modules-conf.jpg" target="_blank"><img src="../images/wordpress/12-modules-conf.jpg" alt="fastcgi.conf enabled" loading="lazy"></a><figcaption><b class="st">fastcgi.conf enabled</b><p>The line <code>include conf_dir + "/conf.d/fastcgi.conf"</code> without <code>#</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/13-fastcgi-conf.jpg" target="_blank"><img src="../images/wordpress/13-fastcgi-conf.jpg" alt="The added block" loading="lazy"></a><figcaption><b class="st">The added block</b><p><code>tail</code> shows the block at the end of <code>fastcgi.conf</code>: <code>.php</code> to <code>/run/php-fpm/www.sock</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/14-hello-brut.jpg" target="_blank"><img src="../images/wordpress/14-hello-brut.jpg" alt="First try: raw text" loading="lazy"></a><figcaption><b class="st">First try: raw text</b><p>I had written <code>&lt;?</code> instead of <code>&lt;?php</code>. The short tag is not recognised, so PHP returns the text as is.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/15-hello-ok.jpg" target="_blank"><img src="../images/wordpress/15-hello-ok.jpg" alt="With &lt;?php: it works" loading="lazy"></a><figcaption><b class="st">With &lt;?php: it works</b><p>The heading renders as HTML: lighttpd does pass <code>.php</code> files to PHP-FPM. Then <code>hello.php</code> is deleted.</p></figcaption></figure>
+<h3 class="ph3" id="p-mariadb">⑤ MariaDB</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>dnf install -y mariadb-server
+systemctl enable --now mariadb
+systemctl status mariadb
+mariadb-secure-installation
+mariadb
+#   CREATE DATABASE wordpress;
+#   CREATE USER &#x27;wpuser&#x27;@&#x27;localhost&#x27; IDENTIFIED BY &#x27;********&#x27;;
+#   GRANT ALL PRIVILEGES ON wordpress.* TO &#x27;wpuser&#x27;@&#x27;localhost&#x27;;
+#   FLUSH PRIVILEGES;
+#   SHOW DATABASES;
+#   EXIT;
+vi /etc/my.cnf.d/mariadb-server.cnf        # bind-address=127.0.0.1
+systemctl restart mariadb
+ss -tlnp | grep :3306
+mariadb -u wpuser -p wordpress -e &quot;SELECT 1;&quot;</code></pre><ul><li><code>mariadb-secure-installation</code> removes anonymous users, test database, remote root</li><li><code>mariadb</code> as system root: no password needed (unix_socket)</li><li><code>GRANT ... wordpress.*</code> wpuser only has rights on its database</li><li><code>bind-address</code> MariaDB listens only on 127.0.0.1</li><li><code>SELECT 1</code> tests the connection as wpuser</li></ul></div>
+<figure class="step"><a href="../images/wordpress/16-install-mariadb.jpg" target="_blank"><img src="../images/wordpress/16-install-mariadb.jpg" alt="Installation" loading="lazy"></a><figcaption><b class="st">Installation</b><p>The <code>mariadb-server</code> package and its dependencies, from AppStream.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/17-mariadb-actif.jpg" target="_blank"><img src="../images/wordpress/17-mariadb-actif.jpg" alt="Active" loading="lazy"></a><figcaption><b class="st">Active</b><p><code>active (running)</code>. The first start is slow: MariaDB creates its files in <code>/var/lib/mysql</code>. A Ctrl+C while waiting only stops the wait, not the service.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/18-secure-installation.jpg" target="_blank"><img src="../images/wordpress/18-secure-installation.jpg" alt="Hardening" loading="lazy"></a><figcaption><b class="st">Hardening</b><p>Root stays on <code>unix_socket</code> (n, n), then Y everywhere: anonymous users, remote root and the <code>test</code> database removed.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/19-base-wpuser.jpg" target="_blank"><img src="../images/wordpress/19-base-wpuser.jpg" alt="The database and the user" loading="lazy"></a><figcaption><b class="st">The database and the user</b><p>Database <code>wordpress</code>, user <code>wpuser@localhost</code>, rights only on <code>wordpress.*</code>. The password is hidden.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/20-bind-address.jpg" target="_blank"><img src="../images/wordpress/20-bind-address.jpg" alt="bind-address" loading="lazy"></a><figcaption><b class="st">bind-address</b><p>The line <code>bind-address=127.0.0.1</code> was there as a comment: I removed the <code>#</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/21-ss-3306.jpg" target="_blank"><img src="../images/wordpress/21-ss-3306.jpg" alt="3306 local only" loading="lazy"></a><figcaption><b class="st">3306 local only</b><p><code>127.0.0.1:3306</code> held by <code>mariadbd</code>: nobody from outside can connect.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/22-test-wpuser.jpg" target="_blank"><img src="../images/wordpress/22-test-wpuser.jpg" alt="wpuser connects" loading="lazy"></a><figcaption><b class="st">wpuser connects</b><p>First try: <code>Access denied</code>, a typo in the password. Second: <code>1</code>, the connection works.</p></figcaption></figure>
+<h3 class="ph3" id="p-wordpress">⑥ WordPress</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>dnf install -y wget tar
+cd /tmp
+wget https://wordpress.org/latest.tar.gz
+tar -xzf latest.tar.gz
+mkdir /root/lighttpd-default
+mv /var/www/lighttpd/* /root/lighttpd-default/
+cp -r /tmp/wordpress/* /var/www/lighttpd/
+chown -R lighttpd:lighttpd /var/www/lighttpd
+semanage fcontext -a -t httpd_sys_rw_content_t &quot;/var/www/lighttpd/wp-content(/.*)?&quot;
+restorecon -R /var/www/lighttpd
+ls -ldZ /var/www/lighttpd /var/www/lighttpd/wp-content
+cd /var/www/lighttpd
+cp wp-config-sample.php wp-config.php
+vi wp-config.php        # DB_NAME, DB_USER, DB_PASSWORD, DB_HOST = localhost
+chown lighttpd:lighttpd wp-config.php
+chmod 640 wp-config.php
+ls -lZ wp-config.php
+#   browser: http://localhost:8081  → install form</code></pre><ul><li><code>/var/www/lighttpd</code> lighttpd&#x27;s root folder: the default files are set aside in /root</li><li><code>chown -R</code> PHP-FPM runs as lighttpd: it must own the files</li><li><code>semanage fcontext</code> records the read-write label for wp-content</li><li><code>restorecon</code> applies the recorded labels</li><li><code>chmod 640</code> wp-config.php holds the database password</li></ul></div>
+<figure class="step"><a href="../images/wordpress/23-wget-wordpress.jpg" target="_blank"><img src="../images/wordpress/23-wget-wordpress.jpg" alt="Downloading WordPress" loading="lazy"></a><figcaption><b class="st">Downloading WordPress</b><p><code>wget</code> and <code>tar</code> installed, then the latest release from <code>wordpress.org</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/24-tar.jpg" target="_blank"><img src="../images/wordpress/24-tar.jpg" alt="Extracted" loading="lazy"></a><figcaption><b class="st">Extracted</b><p>The <code>wordpress/</code> folder with its <code>.php</code> files (typo <code>worspress</code> on the first <code>ls</code>).</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/25-copie-wordpress.jpg" target="_blank"><img src="../images/wordpress/25-copie-wordpress.jpg" alt="Copied into the root" loading="lazy"></a><figcaption><b class="st">Copied into the root</b><p>lighttpd's default files go to <code>/root/lighttpd-default</code>, WordPress takes their place in <code>/var/www/lighttpd</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/26-selinux-wp-content.jpg" target="_blank"><img src="../images/wordpress/26-selinux-wp-content.jpg" alt="Owner and labels" loading="lazy"></a><figcaption><b class="st">Owner and labels</b><p><code>/var/www/lighttpd</code>: <code>lighttpd lighttpd</code>, <code>httpd_sys_content_t</code>. <code>wp-content</code>: <code>httpd_sys_rw_content_t</code>, WordPress can write there. <code>drwx------</code> is fine: only lighttpd needs to get in.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/27-wp-config-640.jpg" target="_blank"><img src="../images/wordpress/27-wp-config-640.jpg" alt="wp-config.php protected" loading="lazy"></a><figcaption><b class="st">wp-config.php protected</b><p><code>-rw-r-----</code> <code>lighttpd lighttpd</code>: readable by lighttpd, not by other users.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/28-success.jpg" target="_blank"><img src="../images/wordpress/28-success.jpg" alt="Installed" loading="lazy"></a><figcaption><b class="st">Installed</b><p>After the form (title <code>Born2BeRoot_Rocky_linux</code>, admin account, search engines discouraged): <b>Success!</b> No screenshot of the form, it shows the password.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/29-dashboard.jpg" target="_blank"><img src="../images/wordpress/29-dashboard.jpg" alt="The dashboard" loading="lazy"></a><figcaption><b class="st">The dashboard</b><p>WordPress 7.2 with the Ipsum theme, on <code>localhost:8081/wp-admin</code>. At the bottom, "RSS Error: cURL error 7": SELinux forbids PHP from reaching the Internet (<code>httpd_can_network_connect</code> off). Intended.</p></figcaption></figure>
+<h3 class="ph3" id="p-verifier">Final check</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>ss -tlnp | grep -E &#x27;:80|:3306&#x27;
+ls -lZ /var/www/lighttpd | head -5
+curl -I http://localhost</code></pre></div>
+<figure class="step"><a href="../images/wordpress/30-verification.jpg" target="_blank"><img src="../images/wordpress/30-verification.jpg" alt="Everything in place" loading="lazy"></a><figcaption><b class="st">Everything in place</b><p><code>0.0.0.0:80</code> lighttpd, <code>127.0.0.1:3306</code> mariadbd. Files owned by <code>lighttpd</code> with <code>httpd_sys_content_t</code>. <code>curl</code>: <code>301</code> to <code>http://localhost:8081/</code>, <code>X-Powered-By: PHP/8.3</code>, <code>X-Redirect-By: WordPress</code>: WordPress answers, through PHP-FPM.</p></figcaption></figure></div><div data-l="fr"><div class="call tip"><b>💡 En root dans la VM.</b> Les commandes sont tapées dans une session SSH (<code>ssh haait-ba@localhost -p 2222</code>), après <code>sudo -i</code> : d'où l'invite <code>[root@haait-ba42 ~]#</code>. Ordre : un morceau du trajet à la fois, testé avant le suivant.</div>
+<h3 class="ph3" id="p-entree-fr">① L&#x27;entrée : VirtualBox et firewalld</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code># VirtualBox : Réglages → Réseau → Avancé → Redirection de ports
+#   http  TCP  127.0.0.1  8081  →  80
+sudo firewall-cmd --permanent --add-port=80/tcp
+sudo firewall-cmd --reload
+sudo firewall-cmd --list-all</code></pre><ul><li><code>redirection de ports</code> le port 8081 du PC est envoyé au port 80 de la VM</li><li><code>--permanent</code> la règle est écrite sur le disque et survit au redémarrage</li><li><code>--reload</code> applique les règles permanentes maintenant</li></ul></div>
+<figure class="step"><a href="../images/wordpress/01-virtualbox-8081.jpg" target="_blank"><img src="../images/wordpress/01-virtualbox-8081.jpg" alt="Deux règles de redirection" loading="lazy"></a><figcaption><b class="st">Deux règles de redirection</b><p><code>ssh</code> : 2222 du PC vers 4242 de la VM. La nouvelle règle : 8081 du PC vers 80 de la VM. Je l'ai appelée <code>https</code>, mais le site est en <b>http</b> (pas de chiffrement) : <code>http</code> serait un meilleur nom.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/02-firewall-80.jpg" target="_blank"><img src="../images/wordpress/02-firewall-80.jpg" alt="80/tcp ouvert" loading="lazy"></a><figcaption><b class="st">80/tcp ouvert</b><p><code>firewall-cmd --list-all</code> sans <code>sudo</code> : <code>Authorization failed</code>, normal, un utilisateur simple ne peut pas lire ni changer le pare-feu. Avec <code>sudo</code> : <code>ports: 4242/tcp 80/tcp</code> et <code>services:</code> vide.</p></figcaption></figure>
+<h3 class="ph3" id="p-lighttpd-fr">② lighttpd</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>dnf install -y epel-release
+dnf install -y lighttpd lighttpd-fastcgi
+systemctl enable --now lighttpd
+systemctl status lighttpd
+systemctl is-enabled lighttpd
+ss -tlnp | grep :80
+curl -I http://localhost</code></pre><ul><li><code>epel-release</code> ajoute le dépôt EPEL, où se trouve lighttpd</li><li><code>lighttpd-fastcgi</code> le module qui permet à lighttpd de parler à PHP-FPM</li><li><code>enable --now</code> démarre maintenant et à chaque démarrage</li><li><code>curl -I</code> demande seulement les en-têtes de la réponse</li></ul></div>
+<figure class="step"><a href="../images/wordpress/03-epel-lighttpd.jpg" target="_blank"><img src="../images/wordpress/03-epel-lighttpd.jpg" alt="EPEL puis lighttpd" loading="lazy"></a><figcaption><b class="st">EPEL puis lighttpd</b><p>Le dépôt EPEL d'abord, puis lighttpd téléchargé depuis <i>Extra Packages for Enterprise Linux 10</i>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/04-lighttpd-actif.jpg" target="_blank"><img src="../images/wordpress/04-lighttpd-actif.jpg" alt="Actif, activé, sur le port 80" loading="lazy"></a><figcaption><b class="st">Actif, activé, sur le port 80</b><p><code>active (running)</code>, <code>enabled</code>, et <code>0.0.0.0:80</code> tenu par <code>lighttpd</code>. Les lignes <code>setrlimit(): Permission denied</code> sont des avertissements : lighttpd essaie d'augmenter sa limite de fichiers ouverts, le service tourne quand même.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/05-curl-lighttpd.jpg" target="_blank"><img src="../images/wordpress/05-curl-lighttpd.jpg" alt="200 OK dans la VM" loading="lazy"></a><figcaption><b class="st">200 OK dans la VM</b><p><code>HTTP/1.1 200 OK</code> et <code>Server: lighttpd/1.4.76</code> : lighttpd répond dans la VM.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/06-page-lighttpd.jpg" target="_blank"><img src="../images/wordpress/06-page-lighttpd.jpg" alt="La page par défaut depuis le PC" loading="lazy"></a><figcaption><b class="st">La page par défaut depuis le PC</b><p><code>http://localhost:8081</code> sur le PC : la page « LIGHTTPD fly light ». Tout le trajet ① et ② marche. Firefox avait d'abord essayé <code>https://</code> (erreur SSL) : il faut taper <code>http://</code>.</p></figcaption></figure>
+<h3 class="ph3" id="p-phpfpm-fr">③ PHP-FPM</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>dnf install -y php php-fpm php-mysqlnd php-gd php-xml php-mbstring
+vi /etc/php-fpm.d/www.conf
+#   user = lighttpd
+#   group = lighttpd
+#   listen.acl_users = apache,nginx,lighttpd
+systemctl enable --now php-fpm
+grep -E &quot;^(user|group|listen.acl_users)&quot; /etc/php-fpm.d/www.conf
+ls -l /run/php-fpm/www.sock
+dnf install -y acl
+getfacl /run/php-fpm/www.sock</code></pre><ul><li><code>php-mysqlnd</code> permet à PHP de parler à MariaDB</li><li><code>php-gd, php-xml, php-mbstring</code> images, XML et texte UTF-8, utilisés par WordPress</li><li><code>user / group</code> les workers tournent avec l&#x27;utilisateur lighttpd (au lieu d&#x27;apache)</li><li><code>listen.acl_users</code> qui a le droit d&#x27;ouvrir le socket</li><li><code>getfacl</code> affiche l&#x27;ACL du socket (paquet acl)</li></ul></div>
+<figure class="step"><a href="../images/wordpress/07-install-php.jpg" target="_blank"><img src="../images/wordpress/07-install-php.jpg" alt="Les paquets PHP" loading="lazy"></a><figcaption><b class="st">Les paquets PHP</b><p>PHP, PHP-FPM et les extensions dont WordPress a besoin.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/08-www-conf.jpg" target="_blank"><img src="../images/wordpress/08-www-conf.jpg" alt="www.conf modifié" loading="lazy"></a><figcaption><b class="st">www.conf modifié</b><p><code>user = lighttpd</code>, <code>group = lighttpd</code> (c'était <code>apache</code>). <code>listen = /run/php-fpm/www.sock</code> : le socket Unix. <code>listen.acl_users = apache,nginx,lighttpd</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/09-grep-www-conf.jpg" target="_blank"><img src="../images/wordpress/09-grep-www-conf.jpg" alt="Vérifié avec grep" loading="lazy"></a><figcaption><b class="st">Vérifié avec grep</b><p><code>grep</code> n'affiche que les lignes actives : les trois réglages sont bons.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/10-socket-acl.jpg" target="_blank"><img src="../images/wordpress/10-socket-acl.jpg" alt="Le socket et son +" loading="lazy"></a><figcaption><b class="st">Le socket et son +</b><p><code>srw-rw----+ 1 root root</code> : <b>s</b> pour socket, <b>+</b> pour l'ACL. Une faute de frappe dans le chemin, puis <code>getfacl: command not found</code> : il faut installer le paquet <code>acl</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/11-getfacl.jpg" target="_blank"><img src="../images/wordpress/11-getfacl.jpg" alt="lighttpd a le droit" loading="lazy"></a><figcaption><b class="st">lighttpd a le droit</b><p><code>user:lighttpd:rw-</code> : lighttpd peut lire et écrire dans le socket. <code>other::---</code> : personne d'autre.</p></figcaption></figure>
+<h3 class="ph3" id="p-fastcgi-fr">④ Relier lighttpd à PHP-FPM</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>vi /etc/lighttpd/modules.conf
+#   include conf_dir + &quot;/conf.d/fastcgi.conf&quot;      (enlever le #)
+vi /etc/lighttpd/conf.d/fastcgi.conf
+#   fastcgi.server += ( &quot;.php&quot; =&gt;
+#     (( &quot;socket&quot; =&gt; &quot;/run/php-fpm/www.sock&quot;,
+#        &quot;broken-scriptfilename&quot; =&gt; &quot;enable&quot; ))
+#   )
+systemctl restart lighttpd
+echo &#x27;&lt;?php echo &quot;&lt;h1&gt;hello its hanane&lt;/h1&gt;&quot;; ?&gt;&#x27; &gt; /var/www/lighttpd/hello.php
+#   navigateur : http://localhost:8081/hello.php
+rm /var/www/lighttpd/hello.php</code></pre><ul><li><code>modules.conf</code> active le fichier fastcgi.conf (ne pas toucher la liste de commentaires « ## - mod_fastcgi »)</li><li><code>fastcgi.server</code> les fichiers .php vont au socket de PHP-FPM</li><li><code>hello.php</code> un test minimal, supprimé ensuite</li></ul></div>
+<figure class="step"><a href="../images/wordpress/12-modules-conf.jpg" target="_blank"><img src="../images/wordpress/12-modules-conf.jpg" alt="fastcgi.conf activé" loading="lazy"></a><figcaption><b class="st">fastcgi.conf activé</b><p>La ligne <code>include conf_dir + "/conf.d/fastcgi.conf"</code> sans <code>#</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/13-fastcgi-conf.jpg" target="_blank"><img src="../images/wordpress/13-fastcgi-conf.jpg" alt="Le bloc ajouté" loading="lazy"></a><figcaption><b class="st">Le bloc ajouté</b><p><code>tail</code> montre le bloc à la fin de <code>fastcgi.conf</code> : <code>.php</code> vers <code>/run/php-fpm/www.sock</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/14-hello-brut.jpg" target="_blank"><img src="../images/wordpress/14-hello-brut.jpg" alt="Premier essai : du texte brut" loading="lazy"></a><figcaption><b class="st">Premier essai : du texte brut</b><p>J'avais écrit <code>&lt;?</code> au lieu de <code>&lt;?php</code>. La balise courte n'est pas reconnue, donc PHP renvoie le texte tel quel.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/15-hello-ok.jpg" target="_blank"><img src="../images/wordpress/15-hello-ok.jpg" alt="Avec &lt;?php : ça marche" loading="lazy"></a><figcaption><b class="st">Avec &lt;?php : ça marche</b><p>Le titre s'affiche en HTML : lighttpd passe bien les <code>.php</code> à PHP-FPM. Ensuite, <code>hello.php</code> est supprimé.</p></figcaption></figure>
+<h3 class="ph3" id="p-mariadb-fr">⑤ MariaDB</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>dnf install -y mariadb-server
+systemctl enable --now mariadb
+systemctl status mariadb
+mariadb-secure-installation
+mariadb
+#   CREATE DATABASE wordpress;
+#   CREATE USER &#x27;wpuser&#x27;@&#x27;localhost&#x27; IDENTIFIED BY &#x27;********&#x27;;
+#   GRANT ALL PRIVILEGES ON wordpress.* TO &#x27;wpuser&#x27;@&#x27;localhost&#x27;;
+#   FLUSH PRIVILEGES;
+#   SHOW DATABASES;
+#   EXIT;
+vi /etc/my.cnf.d/mariadb-server.cnf        # bind-address=127.0.0.1
+systemctl restart mariadb
+ss -tlnp | grep :3306
+mariadb -u wpuser -p wordpress -e &quot;SELECT 1;&quot;</code></pre><ul><li><code>mariadb-secure-installation</code> supprime utilisateurs anonymes, base test, root à distance</li><li><code>mariadb</code> en root du système : entre sans mot de passe (unix_socket)</li><li><code>GRANT ... wordpress.*</code> wpuser n&#x27;a des droits que sur sa base</li><li><code>bind-address</code> MariaDB n&#x27;écoute que sur 127.0.0.1</li><li><code>SELECT 1</code> teste la connexion avec wpuser</li></ul></div>
+<figure class="step"><a href="../images/wordpress/16-install-mariadb.jpg" target="_blank"><img src="../images/wordpress/16-install-mariadb.jpg" alt="Installation" loading="lazy"></a><figcaption><b class="st">Installation</b><p>Le paquet <code>mariadb-server</code> et ses dépendances, depuis AppStream.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/17-mariadb-actif.jpg" target="_blank"><img src="../images/wordpress/17-mariadb-actif.jpg" alt="Actif" loading="lazy"></a><figcaption><b class="st">Actif</b><p><code>active (running)</code>. Le premier démarrage est long : MariaDB crée ses fichiers dans <code>/var/lib/mysql</code>. Un Ctrl+C pendant l'attente n'arrête que l'attente, pas le service.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/18-secure-installation.jpg" target="_blank"><img src="../images/wordpress/18-secure-installation.jpg" alt="Sécurisation" loading="lazy"></a><figcaption><b class="st">Sécurisation</b><p>Root reste en <code>unix_socket</code> (n, n), puis Y partout : utilisateurs anonymes, root à distance et base <code>test</code> supprimés.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/19-base-wpuser.jpg" target="_blank"><img src="../images/wordpress/19-base-wpuser.jpg" alt="La base et l&#x27;utilisateur" loading="lazy"></a><figcaption><b class="st">La base et l&#x27;utilisateur</b><p>Base <code>wordpress</code>, utilisateur <code>wpuser@localhost</code>, droits seulement sur <code>wordpress.*</code>. Le mot de passe est masqué.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/20-bind-address.jpg" target="_blank"><img src="../images/wordpress/20-bind-address.jpg" alt="bind-address" loading="lazy"></a><figcaption><b class="st">bind-address</b><p>La ligne <code>bind-address=127.0.0.1</code> existait en commentaire : j'ai enlevé le <code>#</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/21-ss-3306.jpg" target="_blank"><img src="../images/wordpress/21-ss-3306.jpg" alt="3306 seulement en local" loading="lazy"></a><figcaption><b class="st">3306 seulement en local</b><p><code>127.0.0.1:3306</code> tenu par <code>mariadbd</code> : personne de l'extérieur ne peut s'y connecter.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/22-test-wpuser.jpg" target="_blank"><img src="../images/wordpress/22-test-wpuser.jpg" alt="wpuser se connecte" loading="lazy"></a><figcaption><b class="st">wpuser se connecte</b><p>Premier essai : <code>Access denied</code>, une faute de frappe dans le mot de passe. Deuxième : <code>1</code>, la connexion marche.</p></figcaption></figure>
+<h3 class="ph3" id="p-wordpress-fr">⑥ WordPress</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>dnf install -y wget tar
+cd /tmp
+wget https://wordpress.org/latest.tar.gz
+tar -xzf latest.tar.gz
+mkdir /root/lighttpd-default
+mv /var/www/lighttpd/* /root/lighttpd-default/
+cp -r /tmp/wordpress/* /var/www/lighttpd/
+chown -R lighttpd:lighttpd /var/www/lighttpd
+semanage fcontext -a -t httpd_sys_rw_content_t &quot;/var/www/lighttpd/wp-content(/.*)?&quot;
+restorecon -R /var/www/lighttpd
+ls -ldZ /var/www/lighttpd /var/www/lighttpd/wp-content
+cd /var/www/lighttpd
+cp wp-config-sample.php wp-config.php
+vi wp-config.php        # DB_NAME, DB_USER, DB_PASSWORD, DB_HOST = localhost
+chown lighttpd:lighttpd wp-config.php
+chmod 640 wp-config.php
+ls -lZ wp-config.php
+#   navigateur : http://localhost:8081  → formulaire d&#x27;installation</code></pre><ul><li><code>/var/www/lighttpd</code> le dossier racine de lighttpd : les fichiers par défaut sont mis de côté dans /root</li><li><code>chown -R</code> PHP-FPM tourne avec lighttpd : il doit posséder les fichiers</li><li><code>semanage fcontext</code> enregistre l&#x27;étiquette « lecture-écriture » pour wp-content</li><li><code>restorecon</code> applique les étiquettes enregistrées</li><li><code>chmod 640</code> wp-config.php contient le mot de passe de la base</li></ul></div>
+<figure class="step"><a href="../images/wordpress/23-wget-wordpress.jpg" target="_blank"><img src="../images/wordpress/23-wget-wordpress.jpg" alt="Télécharger WordPress" loading="lazy"></a><figcaption><b class="st">Télécharger WordPress</b><p><code>wget</code> et <code>tar</code> installés, puis la dernière version depuis <code>wordpress.org</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/24-tar.jpg" target="_blank"><img src="../images/wordpress/24-tar.jpg" alt="Décompressé" loading="lazy"></a><figcaption><b class="st">Décompressé</b><p>Le dossier <code>wordpress/</code> avec ses fichiers <code>.php</code> (faute de frappe <code>worspress</code> au premier <code>ls</code>).</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/25-copie-wordpress.jpg" target="_blank"><img src="../images/wordpress/25-copie-wordpress.jpg" alt="Copié dans la racine" loading="lazy"></a><figcaption><b class="st">Copié dans la racine</b><p>Les fichiers par défaut de lighttpd vont dans <code>/root/lighttpd-default</code>, WordPress prend leur place dans <code>/var/www/lighttpd</code>.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/26-selinux-wp-content.jpg" target="_blank"><img src="../images/wordpress/26-selinux-wp-content.jpg" alt="Propriétaire et étiquettes" loading="lazy"></a><figcaption><b class="st">Propriétaire et étiquettes</b><p><code>/var/www/lighttpd</code> : <code>lighttpd lighttpd</code>, <code>httpd_sys_content_t</code>. <code>wp-content</code> : <code>httpd_sys_rw_content_t</code>, WordPress peut y écrire. Le dossier en <code>drwx------</code> va bien : seul lighttpd doit y entrer.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/27-wp-config-640.jpg" target="_blank"><img src="../images/wordpress/27-wp-config-640.jpg" alt="wp-config.php protégé" loading="lazy"></a><figcaption><b class="st">wp-config.php protégé</b><p><code>-rw-r-----</code> <code>lighttpd lighttpd</code> : lisible par lighttpd, pas par les autres utilisateurs.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/28-success.jpg" target="_blank"><img src="../images/wordpress/28-success.jpg" alt="Installé" loading="lazy"></a><figcaption><b class="st">Installé</b><p>Après le formulaire (titre <code>Born2BeRoot_Rocky_linux</code>, compte admin, moteurs de recherche découragés) : <b>Success!</b> Je ne mets pas la capture du formulaire, elle montre le mot de passe.</p></figcaption></figure>
+<figure class="step"><a href="../images/wordpress/29-dashboard.jpg" target="_blank"><img src="../images/wordpress/29-dashboard.jpg" alt="Le tableau de bord" loading="lazy"></a><figcaption><b class="st">Le tableau de bord</b><p>WordPress 7.2 avec le thème Ipsum, sur <code>localhost:8081/wp-admin</code>. En bas, « RSS Error : cURL error 7 » : SELinux interdit à PHP de sortir sur Internet (<code>httpd_can_network_connect</code> sur off). C'est voulu.</p></figcaption></figure>
+<h3 class="ph3" id="p-verifier-fr">Vérification finale</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>ss -tlnp | grep -E &#x27;:80|:3306&#x27;
+ls -lZ /var/www/lighttpd | head -5
+curl -I http://localhost</code></pre></div>
+<figure class="step"><a href="../images/wordpress/30-verification.jpg" target="_blank"><img src="../images/wordpress/30-verification.jpg" alt="Tout est en place" loading="lazy"></a><figcaption><b class="st">Tout est en place</b><p><code>0.0.0.0:80</code> lighttpd, <code>127.0.0.1:3306</code> mariadbd. Fichiers à <code>lighttpd</code> avec <code>httpd_sys_content_t</code>. <code>curl</code> : <code>301</code> vers <code>http://localhost:8081/</code>, <code>X-Powered-By: PHP/8.3</code>, <code>X-Redirect-By: WordPress</code> : c'est bien WordPress qui répond, par PHP-FPM.</p></figcaption></figure></div></section><div class="pn"><a href="b1-partitions.html"><small>← Previous</small>Partitions</a><a class="r" href="b3-fail2ban.html"><small>Next →</small>fail2ban</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>

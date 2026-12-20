@@ -40,6 +40,7 @@
     "Only graded if the mandatory part is perfect.": "Évaluée seulement si la partie obligatoire est parfaite.",
     "Detailed LVM layout with /srv, /var/log and sized volumes.": "Découpage LVM détaillé avec /srv, /var/log et des volumes dimensionnés.",
     "A WordPress site on lighttpd, PHP-FPM and MariaDB.": "Un site WordPress sur lighttpd, PHP-FPM et MariaDB.",
+    "A WordPress site on lighttpd, PHP-FPM and MariaDB, built piece by piece along the path of a request.": "Un site WordPress sur lighttpd, PHP-FPM et MariaDB, construit morceau par morceau en suivant le trajet d'une requête.",
     "My service of choice: banning IPs that brute-force SSH.": "Mon service au choix : bannir les IP qui attaquent SSH par force brute.",
     "Source": "Code source",
     "← All steps": "← Toutes les étapes",
