@@ -6,18 +6,105 @@
 <a class="back" href="../index.html#bonus">← All steps</a>
 <div class="ph"><div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/></svg></div><div><div class="lbl">Bonus 3</div><h1>fail2ban</h1></div></div>
 <p class="lead">My service of choice: banning IPs that brute-force SSH.</p>
-<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#why-fail2ban">Why fail2ban</a><a href="#how-it-works">How it works</a><a href="#what-to-keep-in-mind">What to keep in mind</a><a href="#the-three-settings">The three settings</a><a href="#limits-of-fail2ban">Limits of fail2ban</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="why-fail2ban">Why fail2ban</h3>
+<div class="layout" data-l="en"><nav class="toc"><b>On this page</b><a href="#why-fail2ban">Why fail2ban</a><a href="#how-it-works">How it works</a><a href="#the-configuration-file">The configuration file</a><a href="#what-to-keep-in-mind">What to keep in mind</a><a href="#the-three-settings">The three settings</a><a href="#limits-of-fail2ban">Limits of fail2ban</a><a href="#checking-it">Checking it</a><a href="#practice"><b>Practice</b></a></nav><article class="article"><h3 id="why-fail2ban">Why fail2ban</h3>
 <p>The chosen service has to be useful and justified. SSH is the only door into the server and accepts passwords. sudo limits wrong attempts to 3, but <strong>SSH accepts an unlimited number of login attempts</strong>: an attacker can try thousands of passwords. <strong>fail2ban</strong> closes that gap and fits the rest of the project: another layer of defence in depth.</p>
 <h3 id="how-it-works">How it works</h3>
+<p><img alt="fail2ban: from logs to ban (diagram in French)" src="../images/bonus/schemas/fail2ban-cycle.png" /></p>
 <ol>
-<li>It <strong>reads logs</strong> continuously (for SSH on Rocky: the systemd journal).</li>
-<li><strong>Filters</strong> (regular expressions) recognise failures, such as <code>Failed password for … from 10.0.2.2</code>.</li>
-<li>It counts failures per IP address. If an IP fails <strong>maxretry</strong> times within <strong>findtime</strong>, it is <strong>banned</strong>.</li>
-<li>A ban is a rule added to <strong>firewalld</strong> that rejects that IP for <strong>bantime</strong>; the rule is removed automatically afterwards.</li>
+<li><strong>sshd writes every failure</strong> to the systemd journal: <code>Failed password for haait-ba from 10.0.2.2 port 51234 ssh2</code>.</li>
+<li>fail2ban <strong>reads that journal</strong> continuously (<code>backend = systemd</code>), only sshd's lines.</li>
+<li>The <code>sshd</code> <strong>filter</strong> (regular expressions in <code>filter.d/sshd.conf</code>) recognises the line and extracts the IP address.</li>
+<li>It <strong>counts failures per IP</strong>. If an IP fails <strong>maxretry</strong> times within <strong>findtime</strong>, it is <strong>banned</strong>.</li>
+<li>A ban is a <strong>rule added to firewalld</strong> (a "reject" <em>rich rule</em> for that IP and port 4242), removed automatically after <strong>bantime</strong>.</li>
 </ol>
-<p>A <strong>jail</strong> combines a filter, an action and its settings for one service. Only the <code>sshd</code> jail is enabled, pointed at port 4242. Custom settings go in <code>jail.local</code>, never in <code>jail.conf</code>, which updates may overwrite.</p>
+<p>fail2ban <strong>blocks nothing itself</strong>: it watches and decides. <strong>firewalld</strong> does the blocking. The <code>fail2ban-firewalld</code> package makes the link: its file <code>jail.d/00-firewalld.conf</code> contains <code>banaction = firewallcmd-rich-rules</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Word</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>jail</strong></td>
+<td>full monitoring for one service: filter + action + settings. Only the <code>sshd</code> jail is enabled.</td>
+</tr>
+<tr>
+<td><strong>filter</strong></td>
+<td>the regular expressions that recognise a failure and extract the IP</td>
+</tr>
+<tr>
+<td><strong>action</strong></td>
+<td>what is done to ban: here, a firewalld rule</td>
+</tr>
+<tr>
+<td><strong>backend</strong></td>
+<td>where to read logs: <code>systemd</code> (the journal)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="the-configuration-file">The configuration file</h3>
+<p>fail2ban reads its files in this order, and each one <strong>overrides</strong> the previous:</p>
+<pre><code>jail.conf  →  jail.d/*.conf  →  jail.local
+</code></pre>
+<p><code>jail.conf</code> holds the defaults: never edit it, an update would overwrite it. My settings are in <code>/etc/fail2ban/jail.local</code>:</p>
+<pre><code>[DEFAULT]
+bantime = 10m
+findtime = 10m
+maxretry = 3
+
+[sshd]
+enabled = true
+port = 4242
+backend = systemd
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Line</th>
+<th>Means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[DEFAULT]</code></td>
+<td>settings for every jail</td>
+</tr>
+<tr>
+<td><code>bantime = 10m</code></td>
+<td>a ban lasts 10 minutes</td>
+</tr>
+<tr>
+<td><code>findtime = 10m</code></td>
+<td>failures are counted over the last 10 minutes</td>
+</tr>
+<tr>
+<td><code>maxretry = 3</code></td>
+<td>at the 3rd failure in that window, the IP is banned</td>
+</tr>
+<tr>
+<td><code>enabled = true</code></td>
+<td>every jail is off by default: this one is on</td>
+</tr>
+<tr>
+<td><code>port = 4242</code></td>
+<td>the port blocked for a banned IP (otherwise fail2ban would block 22, useless here)</td>
+</tr>
+<tr>
+<td><code>backend = systemd</code></td>
+<td>read the systemd journal, where sshd writes on Rocky</td>
+</tr>
+</tbody>
+</table>
+<p><code>fail2ban-client -t</code> tests the configuration without starting the service. Careful: a disabled jail is not an error. With <code>enabled = 10m</code> (my typo) the test said OK, but the jail would never have started. <code>fail2ban-client get sshd maxretry</code> (or <code>findtime</code>, <code>bantime</code>) shows the values fail2ban <strong>actually</strong> uses.</p>
 <h3 id="what-to-keep-in-mind">What to keep in mind</h3>
-<p>With VirtualBox NAT, every connection from the host arrives from the same address, <code>10.0.2.2</code>. Three wrong passwords therefore lock out everyone connecting from the host until the ban expires or the IP is unbanned with <code>fail2ban-client</code>.</p>
+<p>With VirtualBox NAT, every connection from the host arrives from the same address, <code>10.0.2.2</code>. Three wrong passwords therefore lock out everyone connecting from the host, me included, until the ban ends.</p>
+<ul>
+<li>An SSH session <strong>already open</strong> keeps working: the ban refuses <strong>new</strong> connections.</li>
+<li>During the ban, <code>ssh</code> hangs without asking for a password: VirtualBox accepts the connection on the host side, but the VM rejects it behind.</li>
+<li>To unban right away: <code>sudo fail2ban-client set sshd unbanip 10.0.2.2</code>, from the session already open or from the <strong>VirtualBox console</strong> (the ban only affects the SSH port).</li>
+</ul>
 <h3 id="the-three-settings">The three settings</h3>
 <table>
 <thead>
@@ -45,30 +132,118 @@
 </tr>
 </tbody>
 </table>
-<p>Together they mean "more than <code>maxretry</code> failures within <code>findtime</code> → blocked for <code>bantime</code>". An <code>ignoreip</code> list can exclude trusted addresses, but whitelisting <code>10.0.2.2</code> here would also disable the protection for every connection coming from the host, so it is a trade-off, not a fix.</p>
+<p>Together they mean "<code>maxretry</code> failures within <code>findtime</code> → blocked for <code>bantime</code>". An <code>ignoreip</code> list can exclude trusted addresses, but whitelisting <code>10.0.2.2</code> here would also disable the protection for every connection coming from the host, so it is a trade-off, not a fix.</p>
 <h3 id="limits-of-fail2ban">Limits of fail2ban</h3>
-<p>fail2ban slows attackers down; it does not make a weak password safe. A patient attacker using many IP addresses stays under the limit on each one. It also only reacts to what it reads in the logs: if the logs change format, the filter stops matching. That is why it comes <strong>after</strong> strong passwords, root refused and a closed firewall, never instead of them.</p>
+<p>fail2ban slows attackers down; it does not make a weak password safe. A patient attacker using many IP addresses stays under the limit on each one. It also only reacts to what it reads in the logs: if the logs change format, the filter stops matching. That is why it comes <strong>on top of</strong> strong passwords, root refused and a closed firewall, never instead of them.</p>
 <h3 id="checking-it">Checking it</h3>
 <pre><code>systemctl is-active fail2ban
 sudo fail2ban-client status              # jails: sshd
 sudo fail2ban-client status sshd         # failures, banned IPs
 sudo firewall-cmd --list-rich-rules      # the ban rule while an IP is banned
-sudo fail2ban-client set sshd unbanip &lt;ip&gt;
+sudo tail -n 5 /var/log/fail2ban.log     # Found ... then Ban ...
+sudo fail2ban-client set sshd unbanip 10.0.2.2
 </code></pre>
-<p>The demonstration is simple: fail the SSH password several times from the host, watch <code>status sshd</code> list <code>10.0.2.2</code> as banned, see the next connection refused, then unban it.</p></article></div>
-<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#pourquoi-fail2ban">Pourquoi fail2ban</a><a href="#comment-il-marche">Comment il marche</a><a href="#attention-avec-le-nat">Attention avec le NAT</a><a href="#les-trois-r-glages">Les trois réglages</a><a href="#les-limites-de-fail2ban">Les limites de fail2ban</a><a href="#v-rifier">Vérifier</a><a href="#practice"><b>En pratique</b></a></nav><article class="article">
-<h3 id="pourquoi-fail2ban">Pourquoi fail2ban</h3>
+<p><strong>The demonstration:</strong> keep the VirtualBox console open, fail the SSH password 3 times from the host, show <code>status sshd</code> (<code>Banned IP list: 10.0.2.2</code>) and the rich rule, show that the next connection no longer gets through, then unban and log in again.</p>
+<p><strong>What I tell the evaluator:</strong> "fail2ban watches the SSH logs. If one IP fails 3 logins within 10 minutes, it asks firewalld to block it on port 4242 for 10 minutes. That stops brute-force attacks."</p></article></div>
+<div class="layout" data-l="fr"><nav class="toc"><b>Sur cette page</b><a href="#pourquoi-fail2ban">Pourquoi fail2ban</a><a href="#comment-il-marche">Comment il marche</a><a href="#le-fichier-de-configuration">Le fichier de configuration</a><a href="#attention-avec-le-nat">Attention avec le NAT</a><a href="#les-trois-r-glages">Les trois réglages</a><a href="#les-limites-de-fail2ban">Les limites de fail2ban</a><a href="#v-rifier">Vérifier</a><a href="#practice"><b>En pratique</b></a></nav><article class="article"><h3 id="pourquoi-fail2ban">Pourquoi fail2ban</h3>
 <p>Le service choisi doit être utile et justifié. SSH est la seule porte d'entrée du serveur, et il accepte les mots de passe. sudo limite les erreurs à 3, mais <strong>SSH accepte un nombre illimité d'essais de connexion</strong> : un attaquant peut essayer des milliers de mots de passe. <strong>fail2ban</strong> ferme ce trou, et il complète le reste du projet : c'est une couche de défense en plus.</p>
 <h3 id="comment-il-marche">Comment il marche</h3>
+<p><img alt="fail2ban : des logs au ban" src="../images/bonus/schemas/fail2ban-cycle.png" /></p>
 <ol>
-<li>Il <strong>lit les journaux</strong> en continu (pour SSH sur Rocky : le journal de systemd).</li>
-<li>Des <strong>filtres</strong> (des expressions régulières) reconnaissent les échecs, par exemple <code>Failed password for … from 10.0.2.2</code>.</li>
-<li>Il compte les échecs par adresse IP. Si une IP échoue <strong>maxretry</strong> fois pendant <strong>findtime</strong>, elle est <strong>bannie</strong>.</li>
-<li>Un bannissement est une règle ajoutée dans <strong>firewalld</strong>, qui rejette cette IP pendant <strong>bantime</strong>. La règle est retirée automatiquement ensuite.</li>
+<li><strong>sshd écrit chaque échec</strong> dans le journal de systemd : <code>Failed password for haait-ba from 10.0.2.2 port 51234 ssh2</code>.</li>
+<li>fail2ban <strong>lit ce journal</strong> en continu (<code>backend = systemd</code>), seulement les lignes de sshd.</li>
+<li>Le <strong>filtre</strong> <code>sshd</code> (des expressions régulières, dans <code>filter.d/sshd.conf</code>) reconnaît la ligne et en extrait l'adresse IP.</li>
+<li>Il <strong>compte les échecs par IP</strong>. Si une IP échoue <strong>maxretry</strong> fois pendant <strong>findtime</strong>, elle est <strong>bannie</strong>.</li>
+<li>Le ban est une <strong>règle ajoutée dans firewalld</strong> (une <em>rich rule</em> « reject » pour cette IP et le port 4242), retirée automatiquement après <strong>bantime</strong>.</li>
 </ol>
-<p>Une <strong>jail</strong> (prison) réunit un filtre, une action et ses réglages pour un service. Seule la jail <code>sshd</code> est activée, sur le port 4242. Mes réglages vont dans <code>jail.local</code>, jamais dans <code>jail.conf</code>, qui peut être écrasé par une mise à jour.</p>
+<p>fail2ban <strong>ne bloque rien lui-même</strong> : il surveille et décide. C'est <strong>firewalld</strong> qui bloque. Le paquet <code>fail2ban-firewalld</code> fait ce lien : son fichier <code>jail.d/00-firewalld.conf</code> contient <code>banaction = firewallcmd-rich-rules</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Mot</th>
+<th>Ce que c'est</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>jail</strong> (prison)</td>
+<td>une surveillance complète pour un service : filtre + action + réglages. Seule la jail <code>sshd</code> est activée.</td>
+</tr>
+<tr>
+<td><strong>filtre</strong></td>
+<td>les expressions régulières qui reconnaissent un échec et en tirent l'IP</td>
+</tr>
+<tr>
+<td><strong>action</strong></td>
+<td>ce qu'on fait pour bannir : ici, une règle firewalld</td>
+</tr>
+<tr>
+<td><strong>backend</strong></td>
+<td>où lire les logs : <code>systemd</code> (le journal)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="le-fichier-de-configuration">Le fichier de configuration</h3>
+<p>fail2ban lit ses fichiers dans cet ordre, et chaque fichier <strong>remplace</strong> ce que disait le précédent :</p>
+<pre><code>jail.conf  →  jail.d/*.conf  →  jail.local
+</code></pre>
+<p><code>jail.conf</code> contient les réglages par défaut : on n'y touche jamais, une mise à jour l'écraserait. Mes réglages sont dans <code>/etc/fail2ban/jail.local</code> :</p>
+<pre><code>[DEFAULT]
+bantime = 10m
+findtime = 10m
+maxretry = 3
+
+[sshd]
+enabled = true
+port = 4242
+backend = systemd
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Ligne</th>
+<th>Veut dire</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[DEFAULT]</code></td>
+<td>réglages valables pour toutes les jails</td>
+</tr>
+<tr>
+<td><code>bantime = 10m</code></td>
+<td>un ban dure 10 minutes</td>
+</tr>
+<tr>
+<td><code>findtime = 10m</code></td>
+<td>les échecs sont comptés sur les 10 dernières minutes</td>
+</tr>
+<tr>
+<td><code>maxretry = 3</code></td>
+<td>au 3e échec dans cette fenêtre, l'IP est bannie</td>
+</tr>
+<tr>
+<td><code>enabled = true</code></td>
+<td>toutes les jails sont éteintes par défaut : celle-ci est allumée</td>
+</tr>
+<tr>
+<td><code>port = 4242</code></td>
+<td>le port à bloquer pour l'IP bannie (sinon fail2ban bloquerait le 22, inutile ici)</td>
+</tr>
+<tr>
+<td><code>backend = systemd</code></td>
+<td>lire le journal de systemd, là où sshd écrit sur Rocky</td>
+</tr>
+</tbody>
+</table>
+<p><code>fail2ban-client -t</code> teste la configuration sans démarrer le service. Attention : une jail éteinte n'est pas une erreur. Avec <code>enabled = 10m</code> (ma faute de frappe), le test disait OK, mais la jail ne se serait jamais allumée. <code>fail2ban-client get sshd maxretry</code> (ou <code>findtime</code>, <code>bantime</code>) affiche les valeurs que fail2ban utilise <strong>vraiment</strong>.</p>
 <h3 id="attention-avec-le-nat">Attention avec le NAT</h3>
-<p>Avec le NAT de VirtualBox, toutes les connexions depuis le PC arrivent avec la même adresse : <code>10.0.2.2</code>. Trois mauvais mots de passe bloquent donc <strong>tout le monde</strong> qui se connecte depuis le PC, jusqu'à la fin du bannissement ou jusqu'au débannissement avec <code>fail2ban-client</code>.</p>
+<p>Avec le NAT de VirtualBox, toutes les connexions depuis le PC arrivent avec la même adresse : <code>10.0.2.2</code>. Trois mauvais mots de passe bloquent donc <strong>tout le monde</strong> qui se connecte depuis le PC, moi comprise, jusqu'à la fin du bannissement.</p>
+<ul>
+<li>Une session SSH <strong>déjà ouverte</strong> continue de marcher : le ban refuse les <strong>nouvelles</strong> connexions.</li>
+<li>Pendant le ban, <code>ssh</code> reste bloqué sans demander de mot de passe : VirtualBox accepte la connexion côté PC, mais la VM la rejette derrière.</li>
+<li>Pour se débloquer tout de suite : <code>sudo fail2ban-client set sshd unbanip 10.0.2.2</code>, depuis la session déjà ouverte ou depuis la <strong>console VirtualBox</strong> (le ban ne touche que le port SSH).</li>
+</ul>
 <h3 id="les-trois-r-glages">Les trois réglages</h3>
 <table>
 <thead>
@@ -104,7 +279,109 @@ sudo fail2ban-client set sshd unbanip &lt;ip&gt;
 sudo fail2ban-client status              # les jails : sshd
 sudo fail2ban-client status sshd         # les échecs, les IP bannies
 sudo firewall-cmd --list-rich-rules      # la règle de bannissement pendant qu'une IP est bannie
-sudo fail2ban-client set sshd unbanip &lt;ip&gt;
+sudo tail -n 5 /var/log/fail2ban.log     # Found ... puis Ban ...
+sudo fail2ban-client set sshd unbanip 10.0.2.2
 </code></pre>
-<p>La démonstration est simple : rater le mot de passe SSH plusieurs fois depuis le PC, voir <code>status sshd</code> afficher <code>10.0.2.2</code> comme bannie, voir la connexion suivante refusée, puis la débannir.</p></article></div>
-<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div class="shots"><figure class="shot"><!-- replace the div below with: <img src="../images/b3-fail2ban-1.png" alt="systemctl is-active fail2ban"> --><div class="slot">Screenshot 1<small>images/b3-fail2ban-1.png</small></div><figcaption><code>systemctl is-active fail2ban</code></figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b3-fail2ban-2.png" alt="sudo fail2ban-client status"> --><div class="slot">Screenshot 2<small>images/b3-fail2ban-2.png</small></div><figcaption><code>sudo fail2ban-client status</code> · jails: sshd</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b3-fail2ban-3.png" alt="sudo fail2ban-client status sshd"> --><div class="slot">Screenshot 3<small>images/b3-fail2ban-3.png</small></div><figcaption><code>sudo fail2ban-client status sshd</code> · failures, banned IPs</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b3-fail2ban-4.png" alt="sudo firewall-cmd --list-rich-rules"> --><div class="slot">Screenshot 4<small>images/b3-fail2ban-4.png</small></div><figcaption><code>sudo firewall-cmd --list-rich-rules</code> · the ban rule while an IP is banned</figcaption></figure><figure class="shot"><!-- replace the div below with: <img src="../images/b3-fail2ban-5.png" alt="sudo fail2ban-client set sshd unbanip &lt;ip&gt;"> --><div class="slot">Screenshot 5<small>images/b3-fail2ban-5.png</small></div><figcaption><code>sudo fail2ban-client set sshd unbanip &lt;ip&gt;</code></figcaption></figure></div></section><div class="pn"><a href="b2-wordpress.html"><small>← Previous</small>WordPress</a><a class="r" href="../index.html"><small>Back →</small>Home</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
+<p><strong>La démonstration :</strong> garder la console VirtualBox ouverte, rater 3 fois le mot de passe SSH depuis le PC, montrer <code>status sshd</code> (<code>Banned IP list: 10.0.2.2</code>) et la rich rule, montrer que la connexion suivante ne passe plus, puis débannir et se reconnecter.</p>
+<p><strong>À dire au correcteur :</strong> « fail2ban surveille les logs de SSH. Si une même IP rate 3 connexions en 10 minutes, il demande à firewalld de la bloquer sur le port 4242 pendant 10 minutes. Ça arrête les attaques par force brute. »</p></article></div>
+<section class="mine" id="practice"><h2 class="t">Practice</h2><p>What I actually did on my VM, with screenshots.</p><div data-l="en"><div class="call tip"><b>💡 Two places.</b> VM commands are typed as root (<code>sudo -i</code>) in an SSH session already open. Login attempts come from the PC's terminal. The VirtualBox console stays open, just in case.</div>
+<h3 class="ph3" id="p-installer">1. Installing fail2ban</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>dnf install -y fail2ban fail2ban-firewalld
+rpm -qa | grep fail2ban
+ls /etc/fail2ban/
+cat /etc/fail2ban/jail.d/00-firewalld.conf</code></pre><ul><li><code>fail2ban-firewalld</code> makes fail2ban ban through firewalld</li><li><code>rpm -qa</code> lists installed packages</li><li><code>00-firewalld.conf</code> the file added by fail2ban-firewalld</li></ul></div>
+<figure class="step"><a href="../images/fail2ban/01-installation.jpg" target="_blank"><img src="../images/fail2ban/01-installation.jpg" alt="5 packages and the firewalld link" loading="lazy"></a><figcaption><b class="st">5 packages and the firewalld link</b><p><code>fail2ban</code> is an empty package that pulls the others: <code>-server</code> (the program), <code>-firewalld</code>, <code>-selinux</code> (its SELinux rules), <code>-sendmail</code>. <code>banaction = firewallcmd-rich-rules</code>: to ban, a rich rule in firewalld. The first <code>cat</code> fails because of a typo.</p></figcaption></figure>
+<h3 class="ph3" id="p-jail">2. Writing jail.local</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>vi /etc/fail2ban/jail.local
+#   [DEFAULT]
+#   bantime = 10m
+#   findtime = 10m
+#   maxretry = 3
+#
+#   [sshd]
+#   enabled = true
+#   port = 4242
+#   backend = systemd
+cat /etc/fail2ban/jail.local
+fail2ban-client -t</code></pre><ul><li><code>jail.local</code> my settings; jail.conf is never edited</li><li><code>fail2ban-client -t</code> tests the configuration without starting the service</li></ul></div>
+<figure class="step"><a href="../images/fail2ban/02-jail-faute.jpg" target="_blank"><img src="../images/fail2ban/02-jail-faute.jpg" alt="First try: an error the test misses" loading="lazy"></a><figcaption><b class="st">First try: an error the test misses</b><p><code>enabled = 10m</code> instead of <code>true</code>, and a duplicate <code>findtime</code>. The test still says <code>OK</code>: a disabled jail is not an error. The sshd jail would never have started.</p></figcaption></figure>
+<figure class="step"><a href="../images/fail2ban/03-jail-ok.jpg" target="_blank"><img src="../images/fail2ban/03-jail-ok.jpg" alt="Fixed" loading="lazy"></a><figcaption><b class="st">Fixed</b><p><code>enabled = true</code>. The leading spaces come from pasting into vi: since every line has the same indent, fail2ban reads them fine (checked in the next step).</p></figcaption></figure>
+<h3 class="ph3" id="p-demarrer">3. Starting and checking</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>systemctl enable --now fail2ban
+systemctl status fail2ban
+fail2ban-client status
+fail2ban-client status sshd
+fail2ban-client get sshd maxretry
+fail2ban-client get sshd findtime
+fail2ban-client get sshd bantime</code></pre><ul><li><code>status sshd</code> Filter: failures seen; Actions: banned IPs</li><li><code>get sshd ...</code> the values fail2ban actually uses, durations in seconds</li></ul></div>
+<figure class="step"><a href="../images/fail2ban/04-demarrer.jpg" target="_blank"><img src="../images/fail2ban/04-demarrer.jpg" alt="The sshd jail is running" loading="lazy"></a><figcaption><b class="st">The sshd jail is running</b><p><code>active (running)</code>, <code>Jail list: sshd</code>. <code>Journal matches: _SYSTEMD_UNIT=sshd.service + _COMM=sshd + _COMM=sshd-session</code>: it reads the systemd journal, only sshd's lines. <b>3</b>, <b>600</b>, <b>600</b>: 3 tries, 10 minutes, 10 minutes. The red <code>Failed to find catalog entry</code> lines are harmless warnings.</p></figcaption></figure>
+<h3 class="ph3" id="p-test">4. Testing the ban</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code># PC terminal: 3 wrong passwords
+ssh haait-ba@localhost -p 2222
+# in the VM (open session or VirtualBox console)
+fail2ban-client status sshd
+firewall-cmd --list-rich-rules
+tail -n 5 /var/log/fail2ban.log
+# PC terminal: new try during the ban
+ssh haait-ba@localhost -p 2222</code></pre><ul><li><code>--list-rich-rules</code> the rule fail2ban added to firewalld</li><li><code>fail2ban.log</code> the history: each failure found, then the ban</li></ul></div>
+<figure class="step"><a href="../images/fail2ban/05-trois-echecs.jpg" target="_blank"><img src="../images/fail2ban/05-trois-echecs.jpg" alt="3 wrong passwords" loading="lazy"></a><figcaption><b class="st">3 wrong passwords</b><p>Three <code>Permission denied</code>, then SSH closes the connection.</p></figcaption></figure>
+<figure class="step"><a href="../images/fail2ban/06-ban.jpg" target="_blank"><img src="../images/fail2ban/06-ban.jpg" alt="10.0.2.2 banned" loading="lazy"></a><figcaption><b class="st">10.0.2.2 banned</b><p><code>Total failed: 3</code>, <code>Banned IP list: 10.0.2.2</code>. The rich rule: <code>source address="10.0.2.2" port port="4242" protocol="tcp" reject</code>, only the SSH port and only that IP. The log: three <code>Found 10.0.2.2</code> (17:08:24, 27, 31), then <code>Ban 10.0.2.2</code> a split second later.</p></figcaption></figure>
+<figure class="step"><a href="../images/fail2ban/07-bloquee.jpg" target="_blank"><img src="../images/fail2ban/07-bloquee.jpg" alt="Locked out" loading="lazy"></a><figcaption><b class="st">Locked out</b><p>The new connection hangs and never asks for the password: VirtualBox accepts it on the host side, but the VM rejects it behind. My session already open still works.</p></figcaption></figure>
+<h3 class="ph3" id="p-unban">5. Unbanning</h3>
+<div class="cmdbox"><div class="lbl2">Commands</div><pre><code>fail2ban-client set sshd unbanip 10.0.2.2
+fail2ban-client status sshd
+firewall-cmd --list-rich-rules
+# PC terminal
+ssh haait-ba@localhost -p 2222</code></pre><ul><li><code>unbanip</code> lifts the ban right away, without waiting 10 minutes</li></ul></div>
+<figure class="step"><a href="../images/fail2ban/08-unban.jpg" target="_blank"><img src="../images/fail2ban/08-unban.jpg" alt="Unbanned" loading="lazy"></a><figcaption><b class="st">Unbanned</b><p><code>1</code>: one IP unbanned. <code>Currently banned: 0</code>, empty list, and no rich rule left.</p></figcaption></figure>
+<figure class="step"><a href="../images/fail2ban/09-reconnexion.jpg" target="_blank"><img src="../images/fail2ban/09-reconnexion.jpg" alt="SSH is back" loading="lazy"></a><figcaption><b class="st">SSH is back</b><p>SSH asks for the password again: access is back.</p></figcaption></figure></div><div data-l="fr"><div class="call tip"><b>💡 Deux endroits.</b> Les commandes de la VM sont tapées en root (<code>sudo -i</code>), dans une session SSH déjà ouverte. Les essais de connexion sont faits depuis le terminal du PC. La console VirtualBox reste ouverte, au cas où.</div>
+<h3 class="ph3" id="p-installer-fr">1. Installer fail2ban</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>dnf install -y fail2ban fail2ban-firewalld
+rpm -qa | grep fail2ban
+ls /etc/fail2ban/
+cat /etc/fail2ban/jail.d/00-firewalld.conf</code></pre><ul><li><code>fail2ban-firewalld</code> fait bannir fail2ban avec firewalld</li><li><code>rpm -qa</code> liste les paquets installés</li><li><code>00-firewalld.conf</code> le fichier ajouté par fail2ban-firewalld</li></ul></div>
+<figure class="step"><a href="../images/fail2ban/01-installation.jpg" target="_blank"><img src="../images/fail2ban/01-installation.jpg" alt="5 paquets et le lien avec firewalld" loading="lazy"></a><figcaption><b class="st">5 paquets et le lien avec firewalld</b><p><code>fail2ban</code> est un paquet vide qui installe les autres : <code>-server</code> (le programme), <code>-firewalld</code>, <code>-selinux</code> (ses règles SELinux), <code>-sendmail</code>. <code>banaction = firewallcmd-rich-rules</code> : pour bannir, une rich rule dans firewalld. Le premier <code>cat</code> échoue à cause d'une faute de frappe.</p></figcaption></figure>
+<h3 class="ph3" id="p-jail-fr">2. Écrire jail.local</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>vi /etc/fail2ban/jail.local
+#   [DEFAULT]
+#   bantime = 10m
+#   findtime = 10m
+#   maxretry = 3
+#
+#   [sshd]
+#   enabled = true
+#   port = 4242
+#   backend = systemd
+cat /etc/fail2ban/jail.local
+fail2ban-client -t</code></pre><ul><li><code>jail.local</code> mes réglages ; jail.conf n&#x27;est jamais modifié</li><li><code>fail2ban-client -t</code> teste la configuration sans démarrer le service</li></ul></div>
+<figure class="step"><a href="../images/fail2ban/02-jail-faute.jpg" target="_blank"><img src="../images/fail2ban/02-jail-faute.jpg" alt="Premier essai : une erreur que le test ne voit pas" loading="lazy"></a><figcaption><b class="st">Premier essai : une erreur que le test ne voit pas</b><p><code>enabled = 10m</code> au lieu de <code>true</code>, et un <code>findtime</code> en double. Le test dit <code>OK</code> quand même : une jail éteinte n'est pas une erreur. La jail sshd ne se serait jamais allumée.</p></figcaption></figure>
+<figure class="step"><a href="../images/fail2ban/03-jail-ok.jpg" target="_blank"><img src="../images/fail2ban/03-jail-ok.jpg" alt="Corrigé" loading="lazy"></a><figcaption><b class="st">Corrigé</b><p><code>enabled = true</code>. Les espaces en début de ligne viennent du collage dans vi : comme toutes les lignes ont le même décalage, fail2ban les lit bien (vérifié à l'étape suivante).</p></figcaption></figure>
+<h3 class="ph3" id="p-demarrer-fr">3. Démarrer et vérifier</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>systemctl enable --now fail2ban
+systemctl status fail2ban
+fail2ban-client status
+fail2ban-client status sshd
+fail2ban-client get sshd maxretry
+fail2ban-client get sshd findtime
+fail2ban-client get sshd bantime</code></pre><ul><li><code>status sshd</code> Filter : les échecs vus ; Actions : les IP bannies</li><li><code>get sshd ...</code> les valeurs que fail2ban utilise vraiment, en secondes pour les durées</li></ul></div>
+<figure class="step"><a href="../images/fail2ban/04-demarrer.jpg" target="_blank"><img src="../images/fail2ban/04-demarrer.jpg" alt="La jail sshd tourne" loading="lazy"></a><figcaption><b class="st">La jail sshd tourne</b><p><code>active (running)</code>, <code>Jail list: sshd</code>. <code>Journal matches: _SYSTEMD_UNIT=sshd.service + _COMM=sshd + _COMM=sshd-session</code> : il lit le journal de systemd, seulement les lignes de sshd. <b>3</b>, <b>600</b>, <b>600</b> : 3 essais, 10 minutes, 10 minutes. Les lignes rouges <code>Failed to find catalog entry</code> sont des avertissements sans importance.</p></figcaption></figure>
+<h3 class="ph3" id="p-test-fr">4. Tester le ban</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code># terminal du PC : 3 faux mots de passe
+ssh haait-ba@localhost -p 2222
+# dans la VM (session déjà ouverte ou console VirtualBox)
+fail2ban-client status sshd
+firewall-cmd --list-rich-rules
+tail -n 5 /var/log/fail2ban.log
+# terminal du PC : nouvel essai pendant le ban
+ssh haait-ba@localhost -p 2222</code></pre><ul><li><code>--list-rich-rules</code> la règle que fail2ban a ajoutée dans firewalld</li><li><code>fail2ban.log</code> l&#x27;historique : chaque échec trouvé, puis le ban</li></ul></div>
+<figure class="step"><a href="../images/fail2ban/05-trois-echecs.jpg" target="_blank"><img src="../images/fail2ban/05-trois-echecs.jpg" alt="3 mauvais mots de passe" loading="lazy"></a><figcaption><b class="st">3 mauvais mots de passe</b><p>Trois <code>Permission denied</code>, puis SSH ferme la connexion.</p></figcaption></figure>
+<figure class="step"><a href="../images/fail2ban/06-ban.jpg" target="_blank"><img src="../images/fail2ban/06-ban.jpg" alt="10.0.2.2 bannie" loading="lazy"></a><figcaption><b class="st">10.0.2.2 bannie</b><p><code>Total failed: 3</code>, <code>Banned IP list: 10.0.2.2</code>. La rich rule : <code>source address="10.0.2.2" port port="4242" protocol="tcp" reject</code>, seulement le port SSH et seulement cette IP. Le log : trois <code>Found 10.0.2.2</code> (17:08:24, 27, 31), puis <code>Ban 10.0.2.2</code> une fraction de seconde après.</p></figcaption></figure>
+<figure class="step"><a href="../images/fail2ban/07-bloquee.jpg" target="_blank"><img src="../images/fail2ban/07-bloquee.jpg" alt="Bloquée" loading="lazy"></a><figcaption><b class="st">Bloquée</b><p>La nouvelle connexion reste bloquée, sans jamais demander le mot de passe : VirtualBox l'accepte côté PC, mais la VM la rejette derrière. Ma session déjà ouverte, elle, marche toujours.</p></figcaption></figure>
+<h3 class="ph3" id="p-unban-fr">5. Débannir</h3>
+<div class="cmdbox"><div class="lbl2">Commandes</div><pre><code>fail2ban-client set sshd unbanip 10.0.2.2
+fail2ban-client status sshd
+firewall-cmd --list-rich-rules
+# terminal du PC
+ssh haait-ba@localhost -p 2222</code></pre><ul><li><code>unbanip</code> retire le ban tout de suite, sans attendre les 10 minutes</li></ul></div>
+<figure class="step"><a href="../images/fail2ban/08-unban.jpg" target="_blank"><img src="../images/fail2ban/08-unban.jpg" alt="Débannie" loading="lazy"></a><figcaption><b class="st">Débannie</b><p><code>1</code> : une IP débloquée. <code>Currently banned: 0</code>, liste vide, et plus aucune rich rule.</p></figcaption></figure>
+<figure class="step"><a href="../images/fail2ban/09-reconnexion.jpg" target="_blank"><img src="../images/fail2ban/09-reconnexion.jpg" alt="SSH revient" loading="lazy"></a><figcaption><b class="st">SSH revient</b><p>SSH redemande le mot de passe : l'accès est revenu.</p></figcaption></figure></div></section><div class="pn"><a href="b2-wordpress.html"><small>← Previous</small>WordPress</a><a class="r" href="../index.html"><small>Back →</small>Home</a></div></main><footer><div class="wrap"><span>© 2026 Hanane AIT BAH · haait-ba</span><span>1337 Coding School · 42 Network · <a href="https://github.com/ItsHaname/Born2beroot">Source</a> · <a href="https://www.linkedin.com/in/hanane-ait-bah-746ba5357/">LinkedIn</a></span></div></footer><script src="../i18n.js"></script><script data-goatcounter="https://hanan.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script></body></html>
