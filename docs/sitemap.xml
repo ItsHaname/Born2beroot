@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://itshaname.github.io/Born2beroot/</loc></url>
+  <url><loc>https://itshaname.github.io/Born2beroot/tips.html</loc></url>
+  <url><loc>https://itshaname.github.io/Born2beroot/steps/01-install.html</loc></url>
+  <url><loc>https://itshaname.github.io/Born2beroot/steps/02-users.html</loc></url>
+  <url><loc>https://itshaname.github.io/Born2beroot/steps/03-sudo.html</loc></url>
+  <url><loc>https://itshaname.github.io/Born2beroot/steps/04-passwords.html</loc></url>
+  <url><loc>https://itshaname.github.io/Born2beroot/steps/05-ssh.html</loc></url>
+  <url><loc>https://itshaname.github.io/Born2beroot/steps/06-firewall.html</loc></url>
+  <url><loc>https://itshaname.github.io/Born2beroot/steps/07-monitoring.html</loc></url>
+  <url><loc>https://itshaname.github.io/Born2beroot/steps/08-submission.html</loc></url>
+  <url><loc>https://itshaname.github.io/Born2beroot/steps/b1-partitions.html</loc></url>
+  <url><loc>https://itshaname.github.io/Born2beroot/steps/b2-wordpress.html</loc></url>
+  <url><loc>https://itshaname.github.io/Born2beroot/steps/b3-fail2ban.html</loc></url>
+</urlset>

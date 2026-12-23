@@ -3,7 +3,8 @@
   var FR = {
     "Mandatory": "Obligatoire",
     "System administration project": "Projet d'administration système",
-    "Building a secure Linux server from scratch": "Construire un serveur Linux sécurisé à partir de zéro",
+    "Born2beroot with Rocky Linux: a secure server from scratch": "Born2beroot avec Rocky Linux : un serveur sécurisé à partir de zéro",
+    "Born2beroot guide with Rocky Linux": "Guide Born2beroot avec Rocky Linux",
     "I set up a Rocky Linux server with no graphical interface and one open port, then hardened it step by step: encryption, access control, firewall, SSH, sudo and monitoring.":
       "J'ai installé un serveur Rocky Linux sans interface graphique et avec un seul port ouvert, puis je l'ai sécurisé étape par étape : chiffrement, contrôle d'accès, pare-feu, SSH, sudo et monitoring.",
     "mandatory steps": "étapes obligatoires",
