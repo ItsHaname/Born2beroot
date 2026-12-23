@@ -123,3 +123,11 @@ html[lang="fr"] [data-l="en"],html:not([lang="fr"]) [data-l="fr"]{display:none}
 .sec{flex:none;width:76px;height:76px;border-radius:20px;display:flex;align-items:center;justify-content:center;color:#fff;background:linear-gradient(135deg,#ef4444,#991b1b);box-shadow:0 16px 34px -12px rgba(185,28,28,.6),inset 0 1px 0 rgba(255,255,255,.25)}.sec svg{width:42px;height:42px}
 @media(max-width:600px){.sec{width:58px;height:58px;border-radius:16px}.sec svg{width:32px;height:32px}}
 .top .eyebrow{font-size:13.5px;padding:5px 11px}.top{gap:16px}.tags{gap:8px}
+
+/* Author signature */
+.author{display:flex;align-items:center;gap:18px;flex-wrap:wrap;max-width:780px;margin:0 0 32px;padding:16px 20px;background:var(--card);border:1px solid var(--line);border-left:5px solid #dc2626;border-radius:14px;box-shadow:0 4px 16px rgba(15,23,42,.06)}
+.author .av{flex:none;width:54px;height:54px;border-radius:14px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700}
+.author .who{flex:1;min-width:0;line-height:1.3}.author small{display:block;font-size:14px;color:var(--muted)}
+.author strong{display:block;font-size:26px;font-weight:800;color:var(--ink);letter-spacing:-.01em}.author .login{font-size:14px;color:var(--muted)}
+.author .links{display:flex;gap:8px}.author .links a{border:1px solid var(--line);border-radius:8px;padding:7px 13px;font-size:14px;font-weight:600;color:var(--ink);text-decoration:none}.author .links a:hover{border-color:var(--brand);color:var(--brand)}
+@media(max-width:600px){.author{gap:12px;padding:14px}.author .av{width:46px;height:46px}.author strong{font-size:22px}.author .links{width:100%}}
