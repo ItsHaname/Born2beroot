@@ -132,9 +132,3 @@ html[lang="fr"] [data-l="en"],html:not([lang="fr"]) [data-l="fr"]{display:none}
 .author .links{display:flex;gap:8px}.author .links a{border:1px solid var(--line);border-radius:8px;padding:7px 13px;font-size:14px;font-weight:600;color:var(--ink);text-decoration:none}.author .links a:hover{border-color:var(--brand);color:var(--brand)}
 @media(max-width:600px){.author{gap:12px;padding:14px}.author .av{width:46px;height:46px}.author strong{font-size:22px}.author .links{width:100%}}
 
-/* Beginner callout on the home page */
-.newbie{display:flex;gap:22px;align-items:flex-start;margin:8px 0 56px;padding:28px 32px;background:linear-gradient(120deg,#fef3c7,#fde68a);border:2px solid #f59e0b;border-radius:18px;box-shadow:0 8px 26px rgba(245,158,11,.25);color:#422006}
-.newbie .ico{flex:none;width:60px;height:60px;border-radius:16px;background:#fff;display:flex;align-items:center;justify-content:center;font-size:32px}
-.newbie strong{display:block;font-size:26px;line-height:1.25;font-weight:800;color:#0f172a;letter-spacing:-.01em}.newbie p{font-size:18px;margin:8px 0 18px}
-.newbie a.go{display:inline-block;background:#0f172a;color:#fff;font-weight:700;font-size:16px;text-decoration:none;padding:12px 20px;border-radius:10px}.newbie a.go:hover{background:#dc2626}
-@media(max-width:600px){.newbie{flex-direction:column;gap:14px;padding:20px}.newbie strong{font-size:22px}.newbie p{font-size:17px}}
